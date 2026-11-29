@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [4.1.0] - 2026-11-29
+
+Coordinated release of all ten packages at 4.1.0. Fixes four scaffold/library defects that silently undermined multi-module solutions (see Fixed), plus the dependency-floor raise below. Additive API only.
 
 **Action required for existing multi-module solutions**: in each `{Module}Module.cs`, replace `services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<{Module}DbContext>())` with `services.AddModuleUnitOfWork<{Module}DbContext>(global::{Root}.{Module}.Application.AssemblyReference.Assembly)` (plus `using Modulus.Mediator;`), and copy the new `AssertNoCrossModuleDependencies` helper into each module's `LayerDependencyTests.cs`. `modulus doctor` flags the first; see Fixed below for why both matter.
 
@@ -207,6 +209,7 @@ Coordinated release of all nine packages at 2.0.0 — the scaffolded `Directory.
   - Entity Framework Core outbox implementation (`EfOutboxStore`)
   - Automatic handler discovery and consumer adapter registration
 
+[4.1.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.0.0...messaging-v4.1.0
 [4.0.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v3.1.0...messaging-v4.0.0
 [3.1.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v3.0.0...messaging-v3.1.0
 [3.0.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v2.1.0...messaging-v3.0.0
