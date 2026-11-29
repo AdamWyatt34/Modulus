@@ -26,6 +26,7 @@ public sealed class DoctorHandler(
             CheckSolutionShape(solutionRoot, slnxPath),
             CheckPackageVersions(solutionRoot),
             CheckModuleArtifacts(solutionRoot),
+            CheckUnitOfWorkRegistrations(solutionRoot),
             CheckMessagingConfig(solutionRoot),
             CheckProjectReferences(solutionRoot),
             CheckMigrationGuidance(solutionRoot),
@@ -226,6 +227,52 @@ public sealed class DoctorHandler(
         }
 
         return results;
+    }
+
+    // ── Check 3b: Unit of work registrations ─────────────────────
+
+    /// <summary>
+    /// Before 4.1 the module template registered <c>services.AddScoped&lt;IUnitOfWork&gt;(...)</c> in every
+    /// module, so only the last module's DbContext was ever saved by UnitOfWorkBehavior. 4.1's
+    /// behavior throws on that setup; this check finds it before a command does.
+    /// </summary>
+    private List<DoctorCheckResult> CheckUnitOfWorkRegistrations(string solutionRoot)
+    {
+        const string checkName = "UnitOfWork";
+        var modulesDir = Path.Combine(solutionRoot, "src", "Modules");
+        if (!fileSystem.DirectoryExists(modulesDir))
+            return [];
+
+        var plain = new List<string>();
+        foreach (var moduleDir in fileSystem.GetDirectories(modulesDir))
+        {
+            var moduleName = fileSystem.GetFileName(moduleDir);
+            var infrastructureDir = Path.Combine(moduleDir, "src", $"{moduleName}.Infrastructure");
+            if (!fileSystem.DirectoryExists(infrastructureDir))
+                continue;
+
+            var registersPlain = fileSystem.GetFiles(infrastructureDir, "*.cs", SearchOption.AllDirectories)
+                .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                         && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+                .Any(f => fileSystem.ReadAllText(f).Contains("AddScoped<IUnitOfWork>", StringComparison.Ordinal));
+
+            if (registersPlain)
+                plain.Add(moduleName);
+        }
+
+        if (plain.Count <= 1)
+            return [new DoctorCheckResult(checkName, DoctorStatus.Pass, "Each module's unit of work is registered unambiguously.")];
+
+        return
+        [
+            new DoctorCheckResult(
+                checkName,
+                DoctorStatus.Warn,
+                $"Modules {string.Join(", ", plain)} each register services.AddScoped<IUnitOfWork>(...). Only the last one resolves, " +
+                "so the other modules' commands don't persist (and UnitOfWorkBehavior throws on this since 4.1). In each " +
+                "{Module}Module.cs replace it with services.AddModuleUnitOfWork<{Module}DbContext>(" +
+                "global::{Root}.{Module}.Application.AssemblyReference.Assembly) and add 'using Modulus.Mediator;'."),
+        ];
     }
 
     // ── Check 4: Messaging config ────────────────────────────────

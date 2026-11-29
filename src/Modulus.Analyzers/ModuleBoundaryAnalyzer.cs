@@ -33,6 +33,16 @@ public sealed class ModuleBoundaryAnalyzer : DiagnosticAnalyzer
             if (moduleInfo is null)
                 return;
 
+            // Scaffolded module projects are named "{Module}.{Layer}" (e.g. "Orders.Domain") while
+            // their namespaces carry the solution prefix ("EShop.Orders.Domain"). The prefix isn't
+            // in the assembly name, so recover it from the namespaces the project declares.
+            if (moduleInfo.Prefix.Length == 0)
+            {
+                var inferred = InferPrefixFromNamespaces(
+                    compilationContext.Compilation.Assembly.GlobalNamespace, moduleInfo.ModuleName, moduleInfo.Layer);
+                moduleInfo = new ModuleInfo(inferred ?? string.Empty, moduleInfo.ModuleName, moduleInfo.Layer);
+            }
+
             compilationContext.RegisterSyntaxNodeAction(
                 ctx => AnalyzeUsingDirective(ctx, moduleInfo),
                 SyntaxKind.UsingDirective);
@@ -66,13 +76,22 @@ public sealed class ModuleBoundaryAnalyzer : DiagnosticAnalyzer
             ? namespaceName.Substring("global::".Length)
             : namespaceName;
 
-    private static bool IsModuleBoundaryViolation(string namespaceName, ModuleInfo moduleInfo)
+    internal static bool IsModuleBoundaryViolation(string namespaceName, ModuleInfo moduleInfo)
     {
-        // Must start with the same prefix
-        if (!namespaceName.StartsWith(moduleInfo.Prefix + ".", StringComparison.Ordinal))
-            return false;
+        string afterPrefix;
+        if (moduleInfo.Prefix.Length == 0)
+        {
+            // Un-prefixed solution: namespaces are "{Module}.{Layer}..." directly.
+            afterPrefix = namespaceName;
+        }
+        else
+        {
+            // Must start with the same prefix
+            if (!namespaceName.StartsWith(moduleInfo.Prefix + ".", StringComparison.Ordinal))
+                return false;
 
-        var afterPrefix = namespaceName.Substring(moduleInfo.Prefix.Length + 1);
+            afterPrefix = namespaceName.Substring(moduleInfo.Prefix.Length + 1);
+        }
 
         // Allow BuildingBlocks — require a dot-or-end boundary so a decoy like
         // "BuildingBlocksEvil" (which merely prefix-matches "BuildingBlocks") is not exempted.
@@ -119,13 +138,62 @@ public sealed class ModuleBoundaryAnalyzer : DiagnosticAnalyzer
         if (!KnownLayers.Contains(lastPart))
             return null;
 
+        // Test projects aren't modules: "EShop.Tests.Integration" or "Orders.Tests.Integration"
+        // end in a layer name, but "Tests" is not a module, and a cross-module integration or
+        // architecture suite references every module on purpose.
+        for (var i = 0; i < parts.Length - 1; i++)
+        {
+            if (parts[i] is "Tests" or "Test")
+                return null;
+        }
+
         var moduleName = parts[parts.Length - 2];
         var prefix = string.Join(".", parts.Take(parts.Length - 2));
 
-        if (string.IsNullOrEmpty(prefix))
-            return null;
-
+        // An empty prefix ("Orders.Domain", the scaffold's project naming) is valid: the analyzer
+        // recovers the prefix from the compilation's namespaces (see InferPrefixFromNamespaces).
         return new ModuleInfo(prefix, moduleName, lastPart);
+    }
+
+    /// <summary>
+    /// Finds the namespace prefix in front of "{module}.{layer}" among the namespaces this
+    /// compilation declares (e.g. "EShop" from "EShop.Orders.Application.Commands"). Returns the
+    /// most common prefix, or <c>null</c> when no declared namespace contains "{module}.{layer}"
+    /// with something in front of it.
+    /// </summary>
+    internal static string? InferPrefixFromNamespaces(INamespaceSymbol globalNamespace, string moduleName, string layer)
+    {
+        var marker = "." + moduleName + "." + layer;
+        var counts = new System.Collections.Generic.Dictionary<string, int>(StringComparer.Ordinal);
+        var stack = new System.Collections.Generic.Stack<INamespaceSymbol>();
+        stack.Push(globalNamespace);
+
+        while (stack.Count > 0)
+        {
+            var ns = stack.Pop();
+            foreach (var child in ns.GetNamespaceMembers())
+            {
+                // Only namespaces this compilation declares, not ones from referenced assemblies.
+                if (!child.Locations.Any(l => l.IsInSource))
+                    continue;
+
+                var name = child.ToDisplayString();
+                var index = name.IndexOf(marker, StringComparison.Ordinal);
+                if (index > 0)
+                {
+                    var end = index + marker.Length;
+                    if (end == name.Length || name[end] == '.')
+                    {
+                        var prefix = name.Substring(0, index);
+                        counts[prefix] = counts.TryGetValue(prefix, out var c) ? c + 1 : 1;
+                    }
+                }
+
+                stack.Push(child);
+            }
+        }
+
+        return counts.Count == 0 ? null : counts.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).First().Key;
     }
 
     internal sealed class ModuleInfo(string prefix, string moduleName, string layer)

@@ -131,6 +131,15 @@ services.AddPipelineBehavior(typeof(UnitOfWorkBehavior<,>));
 
 If no `IUnitOfWork` is registered, the behavior is a no-op — safe to include in every scaffold.
 
+**Several modules, several DbContexts:** register each one against the assembly holding that module's commands, and the behavior saves the right one per command:
+
+```csharp
+services.AddModuleUnitOfWork<CatalogDbContext>(typeof(CreateProduct).Assembly);
+services.AddModuleUnitOfWork<OrdersDbContext>(typeof(PlaceOrder).Assembly);
+```
+
+Don't use one plain `AddScoped<IUnitOfWork>` per module: the container returns only the last one. The behavior throws if it finds several distinct plain registrations, instead of saving just one of them.
+
 ## Domain Events
 
 ```csharp

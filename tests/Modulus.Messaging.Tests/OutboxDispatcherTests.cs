@@ -134,7 +134,7 @@ public sealed class OutboxDispatcherTests : IDisposable
         rows[0].ProcessedAt.ShouldBeNull();
         rows[0].Attempts.ShouldBe(1);
         rows[0].LastError.ShouldNotBeNullOrEmpty();
-        rows[0].LastError.ShouldContain("NonExistent.Type, NonExistent.Assembly");
+        rows[0].LastError!.ShouldContain("NonExistent.Type, NonExistent.Assembly");
         // Backed off, not immediately eligible again — this is what breaks the hot loop.
         rows[0].NextAttemptOnUtc.ShouldNotBeNull();
         rows[0].NextAttemptOnUtc!.Value.ShouldBeGreaterThan(DateTime.UtcNow);

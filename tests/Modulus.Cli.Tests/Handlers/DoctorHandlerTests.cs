@@ -149,6 +149,52 @@ public class DoctorHandlerTests
         _console.Lines.ShouldContain(l => l.Contains("Billing") && l.Contains("Billing.Integration"));
     }
 
+    // ── UnitOfWork ────────────────────────────────────────────────
+
+    private void SeedModuleFile(string module, string content)
+        => _fs.SeedFile(Path.Combine(SolutionRoot, "src", "Modules", module, "src", $"{module}.Infrastructure", $"{module}Module.cs"), content);
+
+    private const string PlainUnitOfWork = "services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<XDbContext>());";
+
+    [Fact]
+    public async Task Doctor_warns_when_several_modules_register_a_plain_unit_of_work()
+    {
+        SeedHealthySolution();
+        SeedModuleFile("Orders", PlainUnitOfWork);
+        SeedModuleFile("Billing", PlainUnitOfWork);
+        var handler = CreateHandler();
+
+        var result = await handler.ExecuteAsync(Slnx, json: false, strict: true);
+
+        result.ShouldNotBe(0); // strict turns the warning into a failure
+        _console.Lines.ShouldContain(l => l.Contains("UnitOfWork") && l.Contains("Orders") && l.Contains("Billing") && l.Contains("AddModuleUnitOfWork"));
+    }
+
+    [Fact]
+    public async Task Doctor_passes_for_module_keyed_units_of_work()
+    {
+        SeedHealthySolution();
+        SeedModuleFile("Orders", "services.AddModuleUnitOfWork<OrdersDbContext>(global::EShop.Orders.Application.AssemblyReference.Assembly);");
+        SeedModuleFile("Billing", "services.AddModuleUnitOfWork<BillingDbContext>(global::EShop.Billing.Application.AssemblyReference.Assembly);");
+        var handler = CreateHandler();
+
+        await handler.ExecuteAsync(Slnx, json: false, strict: true);
+
+        _console.Lines.ShouldNotContain(l => l.Contains("[WARN] UnitOfWork"));
+    }
+
+    [Fact]
+    public async Task Doctor_allows_a_single_plain_unit_of_work()
+    {
+        SeedHealthySolution();
+        SeedModuleFile("Orders", PlainUnitOfWork);
+        var handler = CreateHandler();
+
+        await handler.ExecuteAsync(Slnx, json: false, strict: false);
+
+        _console.Lines.ShouldNotContain(l => l.Contains("[WARN] UnitOfWork"));
+    }
+
     // ── ProjectReferences ─────────────────────────────────────────
 
     [Fact]

@@ -113,7 +113,105 @@ public class UnitOfWorkBehaviorTests
         uow.SaveCount.ShouldBe(1);
     }
 
-    private sealed class RecordingUnitOfWork : IUnitOfWork
+    // ── Multi-module: one unit of work per module ───────────────────────────────
+
+    private sealed class OrdersDb : RecordingUnitOfWork;
+
+    private sealed class CatalogDb : RecordingUnitOfWork;
+
+    [Fact]
+    public async Task Handle_ModuleUnitOfWork_SavesOnlyTheModuleThatOwnsTheCommand()
+    {
+        // Regression: with AddScoped<IUnitOfWork> per module the container returned the last
+        // registration, so commands from every other module succeeded without persisting.
+        var services = new ServiceCollection()
+            .AddScoped<OrdersDb>()
+            .AddScoped<CatalogDb>()
+            .AddModuleUnitOfWork<OrdersDb>(typeof(TestCommand).Assembly)
+            .AddModuleUnitOfWork<CatalogDb>(typeof(object).Assembly) // stands in for another module's assembly
+            .BuildServiceProvider();
+        using var scope = services.CreateScope();
+        var behavior = new UnitOfWorkBehavior<TestCommand, Result>(scope.ServiceProvider);
+
+        await behavior.Handle(new TestCommand("ok"), _ => Task.FromResult(Result.Success()), CancellationToken.None);
+
+        scope.ServiceProvider.GetRequiredService<OrdersDb>().SaveCount.ShouldBe(1);
+        scope.ServiceProvider.GetRequiredService<CatalogDb>().SaveCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_ModuleUnitOfWork_TakesPrecedenceOverPlainRegistration()
+    {
+        var plain = new RecordingUnitOfWork();
+        var services = new ServiceCollection()
+            .AddSingleton<IUnitOfWork>(plain)
+            .AddScoped<OrdersDb>()
+            .AddModuleUnitOfWork<OrdersDb>(typeof(TestCommand).Assembly)
+            .BuildServiceProvider();
+        using var scope = services.CreateScope();
+        var behavior = new UnitOfWorkBehavior<TestCommand, Result>(scope.ServiceProvider);
+
+        await behavior.Handle(new TestCommand("ok"), _ => Task.FromResult(Result.Success()), CancellationToken.None);
+
+        scope.ServiceProvider.GetRequiredService<OrdersDb>().SaveCount.ShouldBe(1);
+        plain.SaveCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_SeveralDistinctPlainRegistrations_ThrowsBeforeTheHandlerRuns()
+    {
+        var services = new ServiceCollection()
+            .AddSingleton<IUnitOfWork>(new OrdersDb())
+            .AddSingleton<IUnitOfWork>(new CatalogDb())
+            .BuildServiceProvider();
+        var behavior = new UnitOfWorkBehavior<TestCommand, Result>(services);
+        var handlerRan = false;
+
+        var ex = await Should.ThrowAsync<InvalidOperationException>(() => behavior.Handle(
+            new TestCommand("ok"),
+            _ => { handlerRan = true; return Task.FromResult(Result.Success()); },
+            CancellationToken.None));
+
+        ex.Message.ShouldContain("AddModuleUnitOfWork");
+        handlerRan.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Handle_PlainRegistrationsResolvingToTheSameInstance_DoNotThrow()
+    {
+        var services = new ServiceCollection()
+            .AddScoped<OrdersDb>()
+            .AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<OrdersDb>())
+            .AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<OrdersDb>())
+            .BuildServiceProvider();
+        using var scope = services.CreateScope();
+        var behavior = new UnitOfWorkBehavior<TestCommand, Result>(scope.ServiceProvider);
+
+        await behavior.Handle(new TestCommand("ok"), _ => Task.FromResult(Result.Success()), CancellationToken.None);
+
+        scope.ServiceProvider.GetRequiredService<OrdersDb>().SaveCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Handle_Query_DoesNotResolveAnyUnitOfWork()
+    {
+        // Queries must stay cheap: misconfigured command-side registrations don't affect them.
+        var services = new ServiceCollection()
+            .AddSingleton<IUnitOfWork>(new OrdersDb())
+            .AddSingleton<IUnitOfWork>(new CatalogDb())
+            .BuildServiceProvider();
+        var behavior = new UnitOfWorkBehavior<GetItemQuery, Result<string>>(services);
+
+        var result = await behavior.Handle(new GetItemQuery(1), _ => Task.FromResult<Result<string>>("x"), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AddModuleUnitOfWork_RequiresAtLeastOneAssembly()
+        => Should.Throw<ArgumentException>(() => new ServiceCollection().AddModuleUnitOfWork<OrdersDb>());
+
+    private class RecordingUnitOfWork : IUnitOfWork
     {
         public int SaveCount { get; private set; }
         public CancellationToken LastToken { get; private set; }

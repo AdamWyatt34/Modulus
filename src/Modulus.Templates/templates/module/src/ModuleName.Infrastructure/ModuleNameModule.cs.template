@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Modulus.Mediator.Abstractions;
+using Modulus.Mediator;
 using Modulus.Messaging.Outbox;
 using {{RootNamespace}}.BuildingBlocks.Infrastructure.Persistence;
 using {{RootNamespace}}.BuildingBlocks.Infrastructure.Registration;
@@ -32,7 +32,10 @@ public sealed class {{ModuleName}}Module : IModuleRegistration
                 options.AddInterceptors(outboxInterceptor);
         });
 
-        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<{{ModuleName}}DbContext>());
+        // Keyed to this module's command assembly so UnitOfWorkBehavior saves this DbContext, and
+        // only this one, after this module's commands. A plain AddScoped<IUnitOfWork> here would be
+        // overwritten by the next module's registration.
+        services.AddModuleUnitOfWork<{{ModuleName}}DbContext>(global::{{RootNamespace}}.{{ModuleName}}.Application.AssemblyReference.Assembly);
 
         services.AddDbContext<{{ModuleName}}ReadOnlyDbContext>(options =>
             options.UseSqlServer(configuration.GetConnectionString("Default")));

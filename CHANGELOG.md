@@ -5,7 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [4.1.0] - 2026-11-29
+
+Coordinated release of all ten packages at 4.1.0. Fixes four scaffold/library defects that silently undermined multi-module solutions (see Fixed), plus the dependency-floor raise below. The API change is additive; the one behavior change is that `UnitOfWorkBehavior` now throws on several distinct plain `IUnitOfWork` registrations instead of saving only the last.
+
+**Action required for existing multi-module solutions**: in each `{Module}Module.cs`, replace `services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<{Module}DbContext>())` with `services.AddModuleUnitOfWork<{Module}DbContext>(global::{Root}.{Module}.Application.AssemblyReference.Assembly)` (plus `using Modulus.Mediator;`), and copy the new `AssertNoCrossModuleDependencies` helper into each module's `LayerDependencyTests.cs`. `modulus doctor` flags the first; see Fixed below for why both matter.
+
+### Fixed
+
+- **Multi-module commands silently not persisted** (`UnitOfWorkBehavior`, module template): every scaffolded module registered `services.AddScoped<IUnitOfWork>(...)`, so the container resolved only the **last** module's DbContext. `UnitOfWorkBehavior` saved that one, and commands in every other module returned success without writing anything. The behavior now saves the unit of work registered for the command's assembly via the new `AddModuleUnitOfWork`. A single plain `IUnitOfWork` registration still works as before (single-context apps), and no registration is still a no-op. Several *distinct* plain registrations now throw `InvalidOperationException` **before** the handler runs instead of dropping data. The module template, `samples/SampleApp` and the docs use `AddModuleUnitOfWork`; docs no longer show handlers injecting `IUnitOfWork` and saving manually, which got another module's context in multi-module apps.
+- **MOD001 never ran in scaffolded modules** (`ModuleBoundaryAnalyzer`): `modulus add-module` names projects `{Module}.{Layer}` (`Orders.Application`) while namespaces carry the solution prefix (`EShop.Orders.Application`). The analyzer required the prefix in the assembly name, so it skipped every scaffolded module and never reported a cross-module reference. It now recovers the prefix from the namespaces the project declares.
+- **MOD001 false positive on test projects**: `EShop.Tests.Integration` parsed as module `Tests`, layer `Integration`, so a cross-module end-to-end suite failed to build. Assemblies with a `Tests`/`Test` segment are no longer treated as modules.
+- **Scaffolded architecture tests didn't check cross-module references**: `AssertNoCrossModuleDependencies` skipped any referenced assembly not starting with the root namespace, which in the scaffold's `{Module}.{Layer}` naming is all of them. It now recognizes `{Module}.{Layer}` and `{Root}.{Module}.{Layer}` names and fails on another module's Domain/Application/Infrastructure/Api.
+- **`modulus add-module` duplicated BuildingBlocks in the solution**: the .NET 10 SDK's `dotnet sln add` defaults to `--include-references true`, so the first module's folder in the `.slnx` also listed the four `BuildingBlocks.*` projects. The CLI now passes `--include-references false`.
+
+### Added
+
+- `ServiceCollectionExtensions.AddModuleUnitOfWork<TUnitOfWork>(params Assembly[] commandAssemblies)` (ModulusKit.Mediator): registers a module's unit of work as a keyed service per command assembly; `UnitOfWorkKeys.For(Assembly)` exposes the key.
+- `modulus doctor` **Unit of work** check: warns when more than one module registers a plain `AddScoped<IUnitOfWork>`, with the replacement line.
 
 ### Changed
 
@@ -192,6 +209,7 @@ Coordinated release of all nine packages at 2.0.0 — the scaffolded `Directory.
   - Entity Framework Core outbox implementation (`EfOutboxStore`)
   - Automatic handler discovery and consumer adapter registration
 
+[4.1.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.0.0...messaging-v4.1.0
 [4.0.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v3.1.0...messaging-v4.0.0
 [3.1.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v3.0.0...messaging-v3.1.0
 [3.0.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v2.1.0...messaging-v3.0.0

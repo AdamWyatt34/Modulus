@@ -53,6 +53,15 @@ public class CatalogItemCreatedHandler : IIntegrationEventHandler<CatalogItemCre
 - **BuildingBlocks**: Any module can reference `BuildingBlocks.*`
 - **Integration**: `Orders.Infrastructure` can reference `Catalog.Integration`
 
+### Which projects it checks
+
+MOD001 runs in projects whose assembly name ends in a layer (`Domain`, `Application`, `Infrastructure`, `Integration`, `Api`). The module is the segment before the layer. Both namings work:
+
+- `EShop.Orders.Application`: the prefix (`EShop`) comes from the assembly name.
+- `Orders.Application` (what `modulus add-module` generates): the prefix is read from the namespaces the project declares (`EShop.Orders.Application.*`). Before 4.1 these projects were skipped entirely, so MOD001 never ran in scaffolded modules.
+
+Test projects are never treated as modules: any assembly with a `Tests` or `Test` segment (`EShop.Tests.Integration`, `Orders.Tests.Unit`) is skipped, since end-to-end and architecture suites reference every module on purpose.
+
 ---
 
 ## MOD002: Handler Return Type {#mod002}

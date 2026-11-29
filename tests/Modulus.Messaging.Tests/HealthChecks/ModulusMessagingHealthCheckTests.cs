@@ -66,7 +66,7 @@ public class ModulusMessagingHealthCheckTests
         var result = await check.CheckHealthAsync(Context());
 
         result.Status.ShouldBe(HealthStatus.Healthy);
-        result.Description.ShouldContain("no health probe");
+        result.Description.ShouldNotBeNull().ShouldContain("no health probe");
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public class ModulusMessagingHealthCheckTests
         var result = await BacklogCheck(store: null).CheckHealthAsync(Context());
 
         result.Status.ShouldBe(HealthStatus.Healthy);
-        result.Description.ShouldContain("No outbox");
+        result.Description.ShouldNotBeNull().ShouldContain("No outbox");
     }
 
     [Theory]
