@@ -183,32 +183,24 @@ using EShop.Catalog.Domain.Repositories;
 
 namespace EShop.Catalog.Application.Commands.CreateProduct;
 
-public sealed class CreateProductHandler : ICommandHandler<CreateProduct, Guid>
+public sealed class CreateProductHandler(IProductRepository repository) : ICommandHandler<CreateProduct, Guid>
 {
-    private readonly IProductRepository _repository;
-    private readonly IUnitOfWork _unitOfWork;
-
-    public CreateProductHandler(IProductRepository repository, IUnitOfWork unitOfWork)
-    {
-        _repository = repository;
-        _unitOfWork = unitOfWork;
-    }
-
     public async Task<Result<Guid>> Handle(
         CreateProduct command,
         CancellationToken cancellationToken = default)
     {
         var product = Product.Create(Guid.NewGuid(), command.Name, command.Price);
 
-        await _repository.AddAsync(product, cancellationToken);
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
+        await repository.AddAsync(product, cancellationToken);
 
+        // No SaveChangesAsync here: UnitOfWorkBehavior saves the Catalog module's DbContext
+        // after the handler returns success.
         return Result<Guid>.Success(product.Id);
     }
 }
 ```
 
-(Remember the CLI's next-steps output from Step 3: register `IProductRepository` against `ProductRepository` in `CatalogModule.ConfigureServices`, and make sure `CatalogModule` registers an `IUnitOfWork` for the context -- the scaffolded module already maps `IUnitOfWork` to its `DbContext`.)
+(Remember the CLI's next-steps output from Step 3: register `IProductRepository` against `ProductRepository` in `CatalogModule.ConfigureServices`. The scaffolded module already registers its `DbContext` as the module's unit of work with `services.AddModuleUnitOfWork<CatalogDbContext>(...)`, which is what `UnitOfWorkBehavior` saves.)
 
 Third, bind the request body in the generated endpoint (`src/Modules/Catalog/src/Catalog.Api/Endpoints/CreateProductEndpoint.cs`) by adding the command parameter to the lambda:
 

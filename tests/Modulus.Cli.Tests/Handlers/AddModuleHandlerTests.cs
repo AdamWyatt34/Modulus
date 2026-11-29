@@ -186,6 +186,30 @@ public class AddModuleHandlerTests
     }
 
     [Fact]
+    public async Task AddModule_does_not_let_dotnet_sln_add_pull_in_referenced_projects()
+    {
+        // Regression: `dotnet sln add` defaults to --include-references true, which re-added the
+        // BuildingBlocks projects under the first module's solution folder (duplicate entries).
+        SeedModulusSolution();
+        var handler = CreateHandler();
+
+        await handler.ExecuteAsync("Catalog", @"C:\work\EShop\EShop.slnx", noEndpoints: false);
+
+        var slnAddCalls = _proc.Invocations
+            .Where(i => i.Command == "dotnet" && i.Arguments.Contains("sln") && i.Arguments.Contains("add"))
+            .ToList();
+
+        slnAddCalls.ShouldNotBeEmpty();
+        foreach (var call in slnAddCalls)
+        {
+            var args = call.Arguments.ToList();
+            var flag = args.IndexOf("--include-references");
+            flag.ShouldBeGreaterThanOrEqualTo(0);
+            args[flag + 1].ShouldBe("false");
+        }
+    }
+
+    [Fact]
     public async Task AddModule_module_name_containing_tests_substring_classifies_projects_correctly()
     {
         // A module named "Contests" contains "tests" as a substring (Con-TESTS). Classifying by
@@ -342,15 +366,19 @@ public class AddModuleHandlerTests
     }
 
     [Fact]
-    public async Task AddModule_imports_IUnitOfWork_from_library_namespace()
+    public async Task AddModule_registers_a_module_keyed_unit_of_work()
     {
+        // Regression: a plain AddScoped<IUnitOfWork> per module meant the last module's DbContext
+        // was the only one ever saved; every other module's commands silently persisted nothing.
         SeedModulusSolution();
         var handler = CreateHandler();
 
         await handler.ExecuteAsync("Catalog", @"C:\work\EShop\EShop.slnx", noEndpoints: false);
 
         var content = _fs.ReadAllText(@"C:\work\EShop\src\Modules\Catalog\src\Catalog.Infrastructure\CatalogModule.cs");
-        content.ShouldContain("using Modulus.Mediator.Abstractions;");
+        content.ShouldContain("using Modulus.Mediator;");
+        content.ShouldContain("services.AddModuleUnitOfWork<CatalogDbContext>(global::EShop.Catalog.Application.AssemblyReference.Assembly);");
+        content.ShouldNotContain("services.AddScoped<IUnitOfWork>(");
         content.ShouldNotContain("using EShop.BuildingBlocks.Application;");
     }
 

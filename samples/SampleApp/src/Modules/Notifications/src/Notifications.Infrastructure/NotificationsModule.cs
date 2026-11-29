@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modulus.Mediator;
 using Modulus.Mediator.Abstractions;
 using SampleApp.BuildingBlocks.Infrastructure.Registration;
 using SampleApp.Notifications.Api.Endpoints;
@@ -19,7 +20,9 @@ public sealed class NotificationsModule : IModuleRegistration
         services.AddDbContext<NotificationsDbContext>(options =>
             options.UseSqlite(configuration.GetConnectionString("Notifications")));
 
-        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<NotificationsDbContext>());
+        // Keyed to this module's command assembly so UnitOfWorkBehavior saves this DbContext, and
+        // only this one, after this module's commands.
+        services.AddModuleUnitOfWork<NotificationsDbContext>(global::SampleApp.Notifications.Application.AssemblyReference.Assembly);
 
         services.AddDbContext<NotificationsReadOnlyDbContext>(options =>
             options.UseSqlite(configuration.GetConnectionString("Notifications")));

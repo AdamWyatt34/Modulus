@@ -275,7 +275,9 @@ public sealed class CatalogModule : IModuleRegistration
                 options.AddInterceptors(outboxInterceptor);
         });
 
-        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<CatalogDbContext>());
+        // Keyed to the module's command assembly: UnitOfWorkBehavior saves this DbContext,
+        // and only this one, after Catalog commands.
+        services.AddModuleUnitOfWork<CatalogDbContext>(global::EShop.Catalog.Application.AssemblyReference.Assembly);
 
         services.AddDbContext<CatalogReadOnlyDbContext>(options =>
             options.UseSqlServer(configuration.GetConnectionString("Default")));

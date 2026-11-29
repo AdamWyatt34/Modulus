@@ -281,9 +281,14 @@ public sealed class AddModuleHandler(
                 ? $"/tests/Modules/{moduleName}/"
                 : $"/src/Modules/{moduleName}/";
 
+            // --include-references false: the .NET 10 SDK defaults to also adding every project the
+            // csproj references, and files those into --solution-folder too. The module's
+            // references (BuildingBlocks.*, its own layers) are either already in the solution or
+            // added by this loop, so the default duplicated the four BuildingBlocks projects under
+            // the first module's folder.
             var result = await processRunner.RunAsync(
                 "dotnet",
-                ["sln", fullSlnxPath, "add", csproj, "--solution-folder", solutionFolder],
+                ["sln", fullSlnxPath, "add", csproj, "--solution-folder", solutionFolder, "--include-references", "false"],
                 solutionRoot);
 
             if (result != 0)

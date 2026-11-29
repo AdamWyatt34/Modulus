@@ -118,30 +118,31 @@ public class LayerDependencyTests
 
     // ── Helpers ─────────────────────────────────────────────────────────
 
+    private static readonly string[] ModuleInternalLayers = ["Domain", "Application", "Infrastructure", "Api"];
+
     /// <summary>
-    /// Verifies that types in the given assembly do not depend on another module's
-    /// Domain, Application, or Infrastructure layers. Only cross-module Integration
-    /// references are permitted.
+    /// Verifies that the given assembly does not reference another module's Domain, Application,
+    /// Infrastructure, or Api assembly. Only cross-module Integration references are permitted.
+    /// Works with both "{Module}.{Layer}" (the scaffold's project naming) and
+    /// "{Root}.{Module}.{Layer}" assembly names.
     /// </summary>
     private static void AssertNoCrossModuleDependencies(Assembly assembly)
     {
-        var referencedAssemblies = assembly.GetReferencedAssemblies();
-
-        foreach (var referenced in referencedAssemblies)
+        foreach (var referenced in assembly.GetReferencedAssemblies())
         {
             if (referenced.Name is null) continue;
-            if (!referenced.Name.StartsWith(RootNamespace, StringComparison.Ordinal)) continue;
 
-            // Allow references within our own module
-            if (referenced.Name.StartsWith($"{RootNamespace}.{ModuleName}.", StringComparison.Ordinal)) continue;
+            var name = referenced.Name.StartsWith(RootNamespace + ".", StringComparison.Ordinal)
+                ? referenced.Name[(RootNamespace.Length + 1)..]
+                : referenced.Name;
 
-            // Allow BuildingBlocks
-            if (referenced.Name.StartsWith($"{RootNamespace}.BuildingBlocks.", StringComparison.Ordinal)) continue;
+            var parts = name.Split('.');
+            if (parts.Length != 2) continue;
 
-            // Allow Integration assemblies from other modules
-            if (referenced.Name.EndsWith(".Integration", StringComparison.Ordinal)) continue;
+            var (otherModule, layer) = (parts[0], parts[1]);
+            if (otherModule == ModuleName || otherModule == "BuildingBlocks") continue;
+            if (!ModuleInternalLayers.Contains(layer)) continue; // Integration (or not a module layer)
 
-            // Any other reference to a sibling module's internal layer is forbidden
             Assert.Fail(
                 $"Assembly '{assembly.GetName().Name}' has a forbidden reference to '{referenced.Name}'. " +
                 "Only cross-module Integration references are allowed.");

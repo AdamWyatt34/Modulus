@@ -222,7 +222,13 @@ public interface IUnitOfWork
 }
 ```
 
-Inject `IUnitOfWork` into command handlers to persist state changes:
+Each module registers its `DbContext` as **its own** unit of work, keyed by the assembly that holds the module's commands:
+
+```csharp
+services.AddModuleUnitOfWork<CatalogDbContext>(global::EShop.Catalog.Application.AssemblyReference.Assembly);
+```
+
+`UnitOfWorkBehavior` then saves the Catalog `DbContext` after a successful Catalog command, and the Orders `DbContext` after an Orders command. Handlers don't call `SaveChangesAsync` themselves:
 
 ```csharp
 public async Task<Result<Guid>> Handle(
@@ -231,10 +237,13 @@ public async Task<Result<Guid>> Handle(
 {
     var product = Product.Create(Guid.NewGuid(), command.Name, command.Price);
     await _repository.AddAsync(product, cancellationToken);
-    await _unitOfWork.SaveChangesAsync(cancellationToken);
-    return Result<Guid>.Success(product.Id);
+    return Result<Guid>.Success(product.Id); // saved by UnitOfWorkBehavior
 }
 ```
+
+::: warning Don't register `IUnitOfWork` once per module
+`services.AddScoped<IUnitOfWork>(...)` in several modules leaves only the **last** registration resolvable, so before 4.1 every other module's commands returned success without persisting. Since 4.1 `UnitOfWorkBehavior` throws instead when it finds several distinct plain registrations. Use `AddModuleUnitOfWork` (scaffolded modules do since 4.1).
+:::
 
 ### IRepository\<T, TId\>
 

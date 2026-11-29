@@ -257,6 +257,15 @@ public sealed class CatalogUnitOfWork(CatalogDbContext dbContext) : IUnitOfWork
 }
 ```
 
+In a modular monolith, register each module's unit of work against the assembly that holds that module's commands. The behavior saves only the unit of work that owns the command:
+
+```csharp
+services.AddModuleUnitOfWork<CatalogDbContext>(typeof(CreateProduct).Assembly);
+services.AddModuleUnitOfWork<OrdersDbContext>(typeof(PlaceOrder).Assembly);
+```
+
+A single plain `services.AddScoped<IUnitOfWork>(...)` still works for a one-context app. If several modules each register a plain `IUnitOfWork`, the behavior throws (since 4.1), because the container would otherwise hand back only the last one and the other modules' commands would persist nothing.
+
 If you need an explicit multi-`SaveChanges` transaction (e.g. several DbContexts in one command), that is a richer contract than the library's — define your **own** interface and behavior:
 
 <!-- verify -->

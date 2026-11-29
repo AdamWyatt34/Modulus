@@ -9,3 +9,6 @@ Modulus.Mediator.PublishStrategy.Sequential = 0 -> Modulus.Mediator.PublishStrat
 Modulus.Mediator.PublishStrategy.StopOnFirstFailure = 2 -> Modulus.Mediator.PublishStrategy
 *REMOVED*static Modulus.Mediator.ServiceCollectionExtensions.AddModulusMediator(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Modulus.Mediator.ServiceCollectionExtensions.AddModulusMediator(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Modulus.Mediator.MediatorOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+Modulus.Mediator.Behaviors.UnitOfWorkKeys
+static Modulus.Mediator.Behaviors.UnitOfWorkKeys.For(System.Reflection.Assembly! assembly) -> string!
+static Modulus.Mediator.ServiceCollectionExtensions.AddModuleUnitOfWork<TUnitOfWork>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, params System.Reflection.Assembly![]! commandAssemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

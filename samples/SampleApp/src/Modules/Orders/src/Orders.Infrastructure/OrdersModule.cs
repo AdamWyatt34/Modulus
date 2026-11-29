@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modulus.Mediator;
 using Modulus.Mediator.Abstractions;
 using SampleApp.BuildingBlocks.Infrastructure.Registration;
 using SampleApp.Orders.Api.Endpoints;
@@ -19,7 +20,9 @@ public sealed class OrdersModule : IModuleRegistration
         services.AddDbContext<OrdersDbContext>(options =>
             options.UseSqlite(configuration.GetConnectionString("Orders")));
 
-        services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<OrdersDbContext>());
+        // Keyed to this module's command assembly so UnitOfWorkBehavior saves this DbContext, and
+        // only this one, after this module's commands.
+        services.AddModuleUnitOfWork<OrdersDbContext>(global::SampleApp.Orders.Application.AssemblyReference.Assembly);
 
         services.AddDbContext<OrdersReadOnlyDbContext>(options =>
             options.UseSqlite(configuration.GetConnectionString("Orders")));

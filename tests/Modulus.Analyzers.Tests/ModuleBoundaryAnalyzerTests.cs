@@ -419,6 +419,108 @@ public class ModuleBoundaryAnalyzerTests
         info.ShouldBeNull();
     }
 
+    // ── Scaffold naming: assembly "Orders.Application", namespaces "Acme.Orders.Application" ──
+
+    private const string CatalogDomainSource = """
+        namespace Acme.Catalog.Domain
+        {
+            public class Product { public int Id { get; set; } }
+        }
+        """;
+
+    [Fact]
+    public async Task ScaffoldNamedAssembly_ReferenceOtherModuleDomain_ReportsDiagnostic()
+    {
+        // Regression: `modulus add-module` names projects "{Module}.{Layer}" without the solution
+        // prefix, so ParseModuleInfo returned null and MOD001 never ran in scaffolded modules.
+        const string source = """
+            using Acme.Catalog.Domain;
+
+            namespace Acme.Orders.Application
+            {
+                public class OrderService { public void Process(Product product) { } }
+            }
+            """;
+
+        var compilation = AnalyzerTestHelper.CreateCompilationWithReference(
+            source, "Orders.Application", CatalogDomainSource, "Catalog.Domain");
+
+        var diagnostics = await AnalyzerTestHelper.GetDiagnosticsAsync(_analyzer, compilation);
+
+        diagnostics.ShouldHaveSingleItem().Id.ShouldBe("MOD001");
+    }
+
+    [Fact]
+    public async Task ScaffoldNamedAssembly_ReferenceOtherModuleIntegration_NoDiagnostic()
+    {
+        const string referenceSource = """
+            namespace Acme.Catalog.Integration
+            {
+                public record ProductCreated(int ProductId);
+            }
+            """;
+
+        const string source = """
+            using Acme.Catalog.Integration;
+
+            namespace Acme.Orders.Application
+            {
+                public class Handler { public void Handle(ProductCreated e) { } }
+            }
+            """;
+
+        var compilation = AnalyzerTestHelper.CreateCompilationWithReference(
+            source, "Orders.Application", referenceSource, "Catalog.Integration");
+
+        (await AnalyzerTestHelper.GetDiagnosticsAsync(_analyzer, compilation)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Acme.Tests.Integration")]
+    [InlineData("Orders.Tests.Integration")]
+    [InlineData("Acme.Orders.Tests.Architecture.Domain")]
+    public async Task TestProjects_are_not_treated_as_modules(string assemblyName)
+    {
+        // Regression: "Acme.Tests.Integration" parsed as module "Tests", layer "Integration", so
+        // the scaffold's own end-to-end test project failed with MOD001 for using any module.
+        const string source = """
+            using Acme.Catalog.Domain;
+
+            namespace Acme.Tests.Integration
+            {
+                public class EndToEnd { public void Run(Product product) { } }
+            }
+            """;
+
+        var compilation = AnalyzerTestHelper.CreateCompilationWithReference(
+            source, assemblyName, CatalogDomainSource, "Catalog.Domain");
+
+        (await AnalyzerTestHelper.GetDiagnosticsAsync(_analyzer, compilation)).ShouldBeEmpty();
+        ModuleBoundaryAnalyzer.ParseModuleInfo(assemblyName).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ParseModuleInfo_ScaffoldProjectName_HasEmptyPrefix()
+    {
+        var info = ModuleBoundaryAnalyzer.ParseModuleInfo("Orders.Domain");
+
+        info.ShouldNotBeNull();
+        info.Prefix.ShouldBe(string.Empty);
+        info.ModuleName.ShouldBe("Orders");
+        info.Layer.ShouldBe("Domain");
+    }
+
+    [Fact]
+    public void IsModuleBoundaryViolation_without_prefix_matches_unprefixed_namespaces()
+    {
+        var info = new ModuleBoundaryAnalyzer.ModuleInfo(string.Empty, "Orders", "Application");
+
+        ModuleBoundaryAnalyzer.IsModuleBoundaryViolation("Catalog.Domain", info).ShouldBeTrue();
+        ModuleBoundaryAnalyzer.IsModuleBoundaryViolation("Catalog.Integration.Events", info).ShouldBeFalse();
+        ModuleBoundaryAnalyzer.IsModuleBoundaryViolation("Orders.Domain", info).ShouldBeFalse();
+        ModuleBoundaryAnalyzer.IsModuleBoundaryViolation("System.Linq", info).ShouldBeFalse();
+    }
+
     [Fact]
     public void ParseModuleInfo_TooShort_ReturnsNull()
     {
