@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [4.1.0] - 2026-11-29
 
-Coordinated release of all ten packages at 4.1.0. Fixes four scaffold/library defects that silently undermined multi-module solutions (see Fixed), plus the dependency-floor raise below. Additive API only.
+Coordinated release of all ten packages at 4.1.0. Fixes four scaffold/library defects that silently undermined multi-module solutions (see Fixed), plus the dependency-floor raise below. The API change is additive; the one behavior change is that `UnitOfWorkBehavior` now throws on several distinct plain `IUnitOfWork` registrations instead of saving only the last.
 
 **Action required for existing multi-module solutions**: in each `{Module}Module.cs`, replace `services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<{Module}DbContext>())` with `services.AddModuleUnitOfWork<{Module}DbContext>(global::{Root}.{Module}.Application.AssemblyReference.Assembly)` (plus `using Modulus.Mediator;`), and copy the new `AssertNoCrossModuleDependencies` helper into each module's `LayerDependencyTests.cs`. `modulus doctor` flags the first; see Fixed below for why both matter.
 
