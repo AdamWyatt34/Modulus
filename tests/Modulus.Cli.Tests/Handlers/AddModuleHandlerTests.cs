@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Modulus.Cli.Handlers;
 using Modulus.Cli.Infrastructure;
 using Modulus.Cli.Tests.Fakes;
@@ -20,8 +21,10 @@ public class AddModuleHandlerTests
         return new AddModuleHandler(_fs, _proc, _console, solutionFinder);
     }
 
-    private void SeedModulusSolution()
+    private void SeedModulusSolution(bool moduleOpenApi = true)
     {
+        if (moduleOpenApi)
+            _fs.SeedFile(@"C:\work\EShop\src\BuildingBlocks.Infrastructure\OpenApi\ModuleOpenApiExtensions.cs", "");
         _fs.SetCurrentDirectory(@"C:\work\EShop");
         _fs.SeedFile(@"C:\work\EShop\EShop.slnx", "<Solution></Solution>");
         _fs.SeedFile(@"C:\work\EShop\src\EShop.WebApi\Program.cs", """
@@ -39,6 +42,41 @@ public class AddModuleHandlerTests
             "    <ProjectReference Include=\"..\\BuildingBlocks.Integration\\BuildingBlocks.Integration.csproj\" />\n" +
             "  </ItemGroup>\n" +
             "</Project>\n");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ExecuteAsync_WithoutCentralPkcsVersion_OmitsSecurityPin(bool noEndpoints)
+    {
+        SeedModulusSolution();
+        _fs.SeedFile(@"C:\work\EShop\Directory.Packages.props", """
+            <Project><ItemGroup><!-- <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="1.0.0" /> --></ItemGroup></Project>
+            """);
+
+        (await CreateHandler().ExecuteAsync("Catalog", null, noEndpoints)).ShouldBe(0);
+
+        var project = _fs.ReadAllText(@"C:\work\EShop\src\Modules\Catalog\src\Catalog.Infrastructure\Catalog.Infrastructure.csproj");
+        project.ShouldNotContain("System.Security.Cryptography.Pkcs");
+        project.ShouldNotContain("Direct pin:");
+        XDocument.Parse(project).Descendants("PackageReference").Select(p => p.Attribute("Include")!.Value)
+            .ShouldBe(new[] { "ModulusKit.Analyzers", "Microsoft.EntityFrameworkCore", "Microsoft.EntityFrameworkCore.Relational", "Microsoft.EntityFrameworkCore.SqlServer" });
+        _console.Lines.Count(line => line == "Note: Directory.Packages.props has no version for System.Security.Cryptography.Pkcs, so 'Catalog' is created without that security pin. To add it, declare a PackageVersion there and a PackageReference in Catalog.Infrastructure.csproj.").ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("""<ItemGroup><PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.4" /></ItemGroup>""")]
+    [InlineData("""<Import Project="SharedVersions.props" />""")]
+    public async Task ExecuteAsync_WithCentralPkcsVersionOrImport_KeepsSecurityPin(string content)
+    {
+        SeedModulusSolution();
+        _fs.SeedFile(@"C:\work\EShop\Directory.Packages.props", $"<Project>{content}</Project>");
+
+        (await CreateHandler().ExecuteAsync("Catalog", null, false)).ShouldBe(0);
+
+        var project = _fs.ReadAllText(@"C:\work\EShop\src\Modules\Catalog\src\Catalog.Infrastructure\Catalog.Infrastructure.csproj");
+        project.ShouldContain("<PackageReference Include=\"System.Security.Cryptography.Pkcs\" />");
+        _console.Lines.ShouldNotContain(line => line.Contains("System.Security.Cryptography.Pkcs"));
     }
 
     [Fact]
@@ -165,6 +203,8 @@ public class AddModuleHandlerTests
         var content = _fs.ReadAllText(modulePath);
         content.ShouldNotContain(".Api.Endpoints");
         content.ShouldNotContain("MapCatalogEndpoints");
+        content.ShouldNotContain("AddModuleOpenApi");
+        content.ShouldNotContain(".Infrastructure.OpenApi;");
         content.ShouldContain("ConfigureEndpoints");
         content.ShouldContain("return endpoints;");
     }
@@ -308,7 +348,7 @@ public class AddModuleHandlerTests
         // template documents the exact line to uncomment after wiring auth.
         content.ShouldContain("// SECURITY:");
         content.ShouldContain("RequireAuthorization()");
-        content.ShouldContain("var group = app.MapGroup(\"/api/catalog\");");
+        content.ShouldContain("var group = app.MapGroup(\"/api/catalog\").WithGroupName(\"catalog\");");
     }
 
     [Fact]
@@ -562,5 +602,22 @@ public class AddModuleHandlerTests
         await handler.ExecuteAsync("Catalog", @"C:\work\EShop\EShop.slnx", noEndpoints: false, noRestore: true);
 
         _console.Lines.ShouldContain(l => l.Contains("Restore:") && l.Contains("Skipped"));
+    }
+
+    [Fact]
+    public async Task AddModule_in_older_solution_keeps_endpoints_in_the_single_document()
+    {
+        SeedModulusSolution(moduleOpenApi: false);
+
+        await CreateHandler().ExecuteAsync("Catalog", @"C:\work\EShop\EShop.slnx", noEndpoints: false);
+
+        var module = _fs.ReadAllText(@"C:\work\EShop\src\Modules\Catalog\src\Catalog.Infrastructure\CatalogModule.cs");
+        module.ShouldNotContain("AddModuleOpenApi");
+        module.ShouldNotContain(".Infrastructure.OpenApi;");
+        module.ShouldContain("endpoints.MapCatalogEndpoints();");
+        var endpoints = _fs.ReadAllText(@"C:\work\EShop\src\Modules\Catalog\src\Catalog.Api\Endpoints\CatalogEndpointRegistration.cs");
+        endpoints.ShouldNotContain("WithGroupName");
+        endpoints.ShouldContain("app.MapGroup(\"/api/catalog\");");
+        _console.Lines.Count(line => line.Contains("single OpenAPI document")).ShouldBe(1);
     }
 }
