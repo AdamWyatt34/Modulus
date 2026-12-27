@@ -22,6 +22,10 @@ internal static class ResourceManifest
             = "init/Directory.Packages.props.template",
         ["Modulus.Templates.templates.init.solution._editorconfig.template"]
             = "init/.editorconfig.template",
+        ["Modulus.Templates.templates.init.openapi._gitkeep"]
+            = "init/openapi/.gitkeep",
+        ["Modulus.Templates.templates.init.solution._gitattributes.template"]
+            = "init/.gitattributes.template",
         ["Modulus.Templates.templates.init.solution._gitignore.template"]
             = "init/.gitignore.template",
         ["Modulus.Templates.templates.init.solution.SolutionName.slnx.template"]
@@ -70,6 +74,8 @@ internal static class ResourceManifest
         // ──────────────────────────────────────────────────────
         ["Modulus.Templates.templates.init.building_blocks.infrastructure.BuildingBlocks.Infrastructure.csproj.template"]
             = "init/src/BuildingBlocks.Infrastructure/BuildingBlocks.Infrastructure.csproj.template",
+        ["Modulus.Templates.templates.init.building_blocks.infrastructure.OpenApi.ModuleOpenApiExtensions.cs.template"]
+            = "init/src/BuildingBlocks.Infrastructure/OpenApi/ModuleOpenApiExtensions.cs.template",
         ["Modulus.Templates.templates.init.building_blocks.infrastructure.Persistence.BaseDbContext.cs.template"]
             = "init/src/BuildingBlocks.Infrastructure/Persistence/BaseDbContext.cs.template",
         ["Modulus.Templates.templates.init.building_blocks.infrastructure.Outbox.OutboxConfiguration.cs.template"]

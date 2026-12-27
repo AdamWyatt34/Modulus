@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using {{RootNamespace}}.BuildingBlocks.Infrastructure.OpenApi;
 using {{RootNamespace}}.BuildingBlocks.Application.DependencyInjection;
 // Source-generated AddModulusHandlers/AddAllModules/MapAllModuleEndpoints land in this namespace.
 using {{RootNamespace}}.WebApi;
@@ -12,7 +15,13 @@ using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddOpenApi();
+// Enums as names and numbers as numbers, so generated clients get string unions and 'number'.
+builder.Services.ConfigureHttpJsonOptions(json =>
+{
+    json.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+    json.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
+});
+
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddHealthChecks();
@@ -48,6 +57,10 @@ builder.Services.AddAllModules(builder.Configuration);
 //       // when appsettings.json leaves Messaging:ConnectionString empty:
 //       if (string.IsNullOrEmpty(options.ConnectionString))
 //           options.ConnectionString = builder.Configuration.GetConnectionString("messaging");
+//
+//       // The build starts this host to write openapi/*.json, with no broker to reach.
+//       if (ModuleOpenApiExtensions.IsGeneratingDocuments)
+//           options.Transport = Transport.InMemory;
 //   });
 //   builder.Services.AddModulusOutbox(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
 //   builder.Services.AddModulusInbox(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
@@ -67,12 +80,19 @@ builder.Services.AddAllModules(builder.Configuration);
 //   builder.Services.AddModulusRabbitMqTransport();          // ModulusKit.Messaging.RabbitMq
 //   builder.Services.AddModulusAzureServiceBusTransport();   // ModulusKit.Messaging.AzureServiceBus
 
+// The build starts this host to write openapi/*.json; nothing may run in the background then.
+// Keep this directly above builder.Build() so it covers every service registered before it.
+if (ModuleOpenApiExtensions.IsGeneratingDocuments)
+    builder.Services.RemoveAll<IHostedService>();
+
 var app = builder.Build();
 
 // If you enabled ModulusKit.Messaging above, uncomment to apply pending outbox + inbox migrations
 // at startup (safe no-op if neither context is registered):
 //
-//   await app.UseModulusMessagingMigrationsAsync();
+// dotnet build runs this host to write openapi/*.json, so an unguarded migration would run on every build.
+//   if (!ModuleOpenApiExtensions.IsGeneratingDocuments)
+//       await app.UseModulusMessagingMigrationsAsync();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
@@ -89,7 +109,8 @@ app.UseAuthorization();
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapScalarApiReference(scalar =>
+        scalar.AddDocuments(app.Services.GetServices<ModuleOpenApiDocument>().Select(document => document.Name)));
 }
 
 app.MapHealthChecks("/healthz");

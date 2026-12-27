@@ -28,6 +28,8 @@ public class InitHandlerTests
         _fs.FileExists(@"C:\work\EShop\Directory.Packages.props").ShouldBeTrue();
         _fs.FileExists(@"C:\work\EShop\.editorconfig").ShouldBeTrue();
         _fs.FileExists(@"C:\work\EShop\.gitignore").ShouldBeTrue();
+        _fs.ReadAllText(@"C:\work\EShop\.gitattributes").Trim().ShouldBe("openapi/*.json linguist-generated text eol=lf");
+        _fs.FileExists(@"C:\work\EShop\openapi\.gitkeep").ShouldBeTrue();
         _fs.FileExists(@"C:\work\EShop\EShop.slnx").ShouldBeTrue();
 
         // BuildingBlocks
@@ -265,11 +267,12 @@ public class InitHandlerTests
         var program = _fs.ReadAllText(@"C:\work\EShop\src\EShop.WebApi\Program.cs");
         var devGuardIndex = program.IndexOf("if (app.Environment.IsDevelopment())", StringComparison.Ordinal);
         var mapOpenApiIndex = program.IndexOf("app.MapOpenApi()", StringComparison.Ordinal);
-        var mapScalarIndex = program.IndexOf("app.MapScalarApiReference()", StringComparison.Ordinal);
+        var mapScalarIndex = program.IndexOf("app.MapScalarApiReference(", StringComparison.Ordinal);
 
         devGuardIndex.ShouldBeGreaterThan(-1);
         mapOpenApiIndex.ShouldBeGreaterThan(devGuardIndex);
         mapScalarIndex.ShouldBeGreaterThan(devGuardIndex);
+        program.ShouldContain("scalar.AddDocuments(app.Services.GetServices<ModuleOpenApiDocument>().Select(document => document.Name))");
     }
 
     [Fact]
@@ -415,6 +418,8 @@ public class InitHandlerTests
 
         _console.Lines.ShouldContain(l => l.Contains("EShop.slnx"));
         _console.Lines.ShouldContain(l => l.Contains("Directory.Build.props"));
+        _console.Lines.ShouldContain(l => l.Contains(".gitattributes"));
+        _console.Lines.ShouldContain(l => l.Replace('\\', '/').Contains("openapi/.gitkeep"));
     }
 
     [Fact]
@@ -529,5 +534,20 @@ public class InitHandlerTests
         var dockerfile = _fs.ReadAllText(@"C:\work\EShop\Dockerfile");
         dockerfile.ShouldContain("src/EShop.WebApi/EShop.WebApi.csproj");
         dockerfile.ShouldContain("EShop.WebApi.dll");
+    }
+
+    [Fact]
+    public async Task Init_Program_cs_configures_json_and_guards_startup_during_document_generation()
+    {
+        await CreateHandler().ExecuteAsync("EShop", @"C:\work", includeAspire: false, "inmemory", noGit: true);
+
+        var program = _fs.ReadAllText(@"C:\work\EShop\src\EShop.WebApi\Program.cs").ReplaceLineEndings("\n");
+        program.ShouldNotContain("builder.Services.AddOpenApi();");
+        program.ShouldContain("builder.Services.ConfigureHttpJsonOptions(");
+        program.ShouldContain("json.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;");
+        program.ShouldContain("json.SerializerOptions.Converters.Add(new JsonStringEnumConverter());");
+        program.ShouldContain("if (ModuleOpenApiExtensions.IsGeneratingDocuments)\n    builder.Services.RemoveAll<IHostedService>();\n\nvar app = builder.Build();");
+        program.ShouldContain("//       if (ModuleOpenApiExtensions.IsGeneratingDocuments)\n//           options.Transport = Transport.InMemory;");
+        program.ShouldContain("//   if (!ModuleOpenApiExtensions.IsGeneratingDocuments)\n//       await app.UseModulusMessagingMigrationsAsync();");
     }
 }
