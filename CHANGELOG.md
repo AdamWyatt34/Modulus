@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- New solutions write one OpenAPI document per module with endpoints to `openapi/` on every build. Commit these files alongside the code. If two types in one document share a schema name, the build fails and names both types.
+- `modulus remove-module` lists the module's document in the dry run and deletes it with `--confirm`.
+
+### Changed
+
+In new solutions:
+
+- The host serializes enums as names. JSON numbers are strict, so a client must send `42` instead of `"42"` for a numeric field.
+- Scalar moves from `/scalar/v1` to `/scalar` and offers a document picker in Development. Each module with endpoints gets its own `/openapi/<module>.json` in place of `/openapi/v1.json`.
+- `dotnet build` and `dotnet publish` start the host to write module documents. Guard migrations, seeding and checks for required settings with `if (!ModuleOpenApiExtensions.IsGeneratingDocuments)`.
+
+### Fixed
+
+- `modulus add-module` works again in solutions whose `Directory.Packages.props` has no `System.Security.Cryptography.Pkcs` version, such as those created with 4.0.0. If the file has no imports, the CLI creates the module without the security pin and prints a note explaining how to add it.
+- Removing a module keeps host references to modules whose names end with the same text, such as `BackOrders` when removing `Orders`.
+
+### Security
+
+- Raised the `System.Text.Json` floor to 10.0.16 on `net8.0` for `ModulusKit.Messaging` and packages that depend on it (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89).
+- Aspire scaffolds use Aspire 13.6.5 (GHSA-f7vh-h5g3-7jrh, GHSA-4g86-54fm-h9h8) and pin YamlDotNet 18.1.2 (GHSA-r5w3-c3gf-w53h).
+
 ## [4.1.0] - 2026-11-29
 
 Coordinated release of all ten packages at 4.1.0. Fixes four scaffold/library defects that silently undermined multi-module solutions (see Fixed), plus the dependency-floor raise below. The API change is additive; the one behavior change is that `UnitOfWorkBehavior` now throws on several distinct plain `IUnitOfWork` registrations instead of saving only the last.

@@ -25,6 +25,9 @@ EShop/
 ├── Directory.Packages.props
 ├── .editorconfig
 ├── .gitignore
+├── .gitattributes
+├── openapi/
+│   └── .gitkeep
 ├── src/
 │   ├── BuildingBlocks.Domain/          # Entity, AggregateRoot, ValueObject, DomainEvent
 │   ├── BuildingBlocks.Application/     # IRepository, Pagination
@@ -94,6 +97,16 @@ src/Modules/Catalog/
 :::
 
 The Orders module follows the same structure. `add-module` adds every project to the solution, wires a `ProjectReference` from `EShop.WebApi` to the module's Infrastructure project, and runs `dotnet restore` -- at startup the source generator discovers each `CatalogModule`/`OrdersModule` automatically, so there is no manual composition root file to maintain. Each fresh module already answers at `GET /api/catalog/sample` (a scaffolded sample query + endpoint).
+
+### OpenAPI documents
+
+Run `dotnet build` and commit the JSON files in `openapi/`. Each module with endpoints gets its own contract. For example, `openapi/EShop.WebApi_catalog.json` contains the routes in the Catalog group. Only endpoints mapped through their module's group appear in a contract, so endpoints defined directly in the host's `Program.cs` appear in none. The build rewrites the files even when only a module changed.
+
+Two modules can each define an `AddressDto`. Within one module, schema names must be unique, even for nested polymorphic types. If two types share a name, the build error identifies both types. Rename one and rebuild.
+
+`dotnet build` and `dotnet publish` start the host to write these files, including in CI and during Docker image builds, where environment variables and secrets are usually missing. Put migrations, seeding and checks for required settings inside `if (!ModuleOpenApiExtensions.IsGeneratingDocuments)`. Pass `-p:OpenApiGenerateDocuments=false` to skip generation for one build. A self-contained build or publish for another platform skips generation and prints a message.
+
+In Development, open `/scalar` to choose a module. Scalar has nothing to show until you add a module with endpoints. XML documentation comments from module projects do not appear in the documents because the OpenAPI generator reads comments from the project that calls `AddOpenApi`.
 
 ## Step 3 -- Add an Entity
 
@@ -238,7 +251,7 @@ dotnet run --project aspire/EShop.AppHost
 The dashboard URL (with its login token) is printed to the console on startup.
 :::
 
-The host listens on `https://localhost:5001` (and `http://localhost:5000`) in Development, with the Scalar API reference at `/scalar/v1`. Module endpoints are grouped under `/api/{module}`. Test them:
+The host listens on `https://localhost:5001` (and `http://localhost:5000`) in Development, with the Scalar API reference at `/scalar`. Module endpoints are grouped under `/api/{module}`. Test them:
 
 ```bash
 # The scaffolded sample endpoint works out of the box
@@ -254,7 +267,7 @@ curl -X POST https://localhost:5001/api/catalog/ \
 You should receive a `201 Created` response with the new product's ID.
 
 ::: warning Database connection
-`CatalogModule` registers its `DbContext` with `UseSqlServer(configuration.GetConnectionString("Default"))`, so the create endpoint needs a reachable SQL Server and a `ConnectionStrings:Default` value in `appsettings.json` (plus created tables) before the POST succeeds end to end. Generate the schema with [`modulus add-migration InitialCreate --module Catalog`](/cli/add-migration) and apply it with `dotnet ef database update` (or `context.Database.MigrateAsync()` at startup). The sample endpoint has no database dependency and works immediately.
+`CatalogModule` registers its `DbContext` with `UseSqlServer(configuration.GetConnectionString("Default"))`, so the create endpoint needs a reachable SQL Server and a `ConnectionStrings:Default` value in `appsettings.json` (plus created tables) before the POST succeeds end to end. Generate the schema with [`modulus add-migration InitialCreate --module Catalog`](/cli/add-migration) and apply it with `dotnet ef database update` (or call `context.Database.MigrateAsync()` at startup inside `if (!ModuleOpenApiExtensions.IsGeneratingDocuments)`). The sample endpoint has no database dependency and works immediately.
 :::
 
 ## Summary

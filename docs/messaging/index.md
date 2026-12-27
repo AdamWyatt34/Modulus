@@ -83,6 +83,26 @@ builder.Services.AddModulusMessaging(options =>
 });
 ```
 
+### Building OpenAPI documents
+
+In solutions with per-module OpenAPI documents, `dotnet build` starts the host to write `openapi/*.json`. Select the in-memory transport at the end of the messaging callback so the build needs no broker. Keep the scaffold's hosted service guard directly above `builder.Build()` so background workers stay idle. Guard the migration call separately to keep the build from touching the database.
+
+```csharp
+builder.Services.AddModulusMessaging(builder.Configuration, options =>
+{
+    options.Assemblies.Add(typeof(Program).Assembly);
+    if (ModuleOpenApiExtensions.IsGeneratingDocuments)
+        options.Transport = Transport.InMemory;
+});
+
+if (ModuleOpenApiExtensions.IsGeneratingDocuments)
+    builder.Services.RemoveAll<IHostedService>();
+
+var app = builder.Build();
+if (!ModuleOpenApiExtensions.IsGeneratingDocuments)
+    await app.UseModulusMessagingMigrationsAsync();
+```
+
 ## MessagingOptions Reference
 
 | Property | Type | Default | Description |

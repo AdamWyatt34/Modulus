@@ -46,6 +46,8 @@ The module's Infrastructure project owns the context, so the migration lands the
 - **Messaging tables appear in module migrations.** The scaffolded `BaseDbContext` maps the outbox/inbox tables into every module context under the module's schema; that is separate from the host-level `ModulusKit.Messaging` contexts, which are migrated by `UseModulusMessagingMigrationsAsync` (see the [messaging migrations guide](https://github.com/adamwyatt34/Modulus/blob/main/src/Modulus.Messaging/Migrations/README.md)).
 - **Applying migrations** is your choice of `context.Database.MigrateAsync()` at startup or `dotnet ef database update` with the same `--project`/`--startup-project` pair.
 
+In hosts with per-module OpenAPI documents, [guard startup migrations](/getting-started/first-solution#openapi-documents) so `dotnet build` leaves the database alone.
+
 ## Exit Codes
 
 | Code | Meaning |

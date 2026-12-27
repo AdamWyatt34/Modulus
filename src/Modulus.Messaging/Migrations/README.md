@@ -68,6 +68,8 @@
    app.Run();
    ```
 
+   In scaffolded hosts with per-module OpenAPI documents, wrap `await app.UseModulusMessagingMigrationsAsync();` in `if (!ModuleOpenApiExtensions.IsGeneratingDocuments)` so builds cannot migrate the database.
+
 ## Schema reference
 
 Both contexts are defined in this package and target the same database (or two separate ones — your choice). The relevant tables are:
