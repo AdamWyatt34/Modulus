@@ -4,6 +4,7 @@ public interface IFileSystem
 {
     void CreateDirectory(string path);
     void DeleteDirectory(string path, bool recursive);
+    void DeleteFile(string path);
     void WriteAllText(string path, string content);
     bool FileExists(string path);
     bool DirectoryExists(string path);

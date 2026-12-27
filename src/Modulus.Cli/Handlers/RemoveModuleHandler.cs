@@ -85,6 +85,9 @@ public sealed class RemoveModuleHandler(
             .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var document = Path.Combine(solutionRoot, "openapi", $"{solutionName}.WebApi_{moduleName.ToLowerInvariant()}.json");
+        var hasDocument = fileSystem.FileExists(document);
+
         if (!confirm)
         {
             console.WriteLine($"Dry run — pass --confirm to apply.");
@@ -94,6 +97,9 @@ public sealed class RemoveModuleHandler(
             {
                 console.WriteLine($"  Remove from solution: {csproj}");
             }
+
+            if (hasDocument)
+                console.WriteLine($"  Delete file: {document}");
 
             console.WriteLine($"  Delete directory: {moduleDir}");
 
@@ -138,6 +144,10 @@ public sealed class RemoveModuleHandler(
                 fileSystem.WriteAllText(hostCsprojPath, updatedHostCsproj);
             }
         }
+
+        // A retry finds the module only while its directory exists, so deleting that first could strand the document.
+        if (hasDocument)
+            fileSystem.DeleteFile(document);
 
         fileSystem.DeleteDirectory(moduleDir, recursive: true);
 
