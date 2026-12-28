@@ -17,8 +17,8 @@ dotnet --version
 # 10.0.100 or later
 ```
 
-::: tip Library packages also support .NET 8
-The seven `ModulusKit.*` runtime library packages (Mediator, Mediator.Abstractions, Messaging, Messaging.Abstractions, Messaging.RabbitMq, Messaging.AzureServiceBus, Testing) multi-target `net8.0;net10.0`, so you can reference them from a .NET 8 LTS project. The CLI tool and its scaffolded solution templates remain .NET 10-only.
+::: tip Library packages also support .NET 8 and .NET 11
+The seven `ModulusKit.*` runtime library packages (Mediator, Mediator.Abstractions, Messaging, Messaging.Abstractions, Messaging.RabbitMq, Messaging.AzureServiceBus, Testing) multi-target `net8.0;net10.0`, so you can reference them from a .NET 8 project. .NET 11 projects use the `net10.0` build, and CI runs the unit tests on the .NET 11 runtime. The CLI tool and its scaffolded solution templates remain .NET 10-only.
 :::
 
 ### Docker (optional)

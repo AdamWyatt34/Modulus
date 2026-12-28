@@ -52,6 +52,7 @@ jobs:
           dotnet-version: |
             8.0.x
             10.0.x
+            11.0.x
 
       - name: Restore
         run: dotnet restore
@@ -71,6 +72,13 @@ jobs:
 
       - name: Test (unit)
         run: dotnet test --no-build --configuration Release --verbosity normal --filter "Category!=E2E&Category!=Integration" --collect:"XPlat Code Coverage" --results-directory ./coverage
+
+      # .NET 11 apps load the net10.0 assets, so the same binaries run again on that runtime.
+      # global.json keeps the build itself on the .NET 10 SDK.
+      - name: Test (unit, .NET 11 runtime)
+        run: dotnet test --no-build --configuration Release --framework net10.0 --filter "Category!=E2E&Category!=Integration" --logger "console;verbosity=normal"
+        env:
+          DOTNET_ROLL_FORWARD: LatestMajor
 
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v7

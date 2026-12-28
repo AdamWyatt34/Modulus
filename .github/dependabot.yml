@@ -12,6 +12,22 @@ updates:
       nuget-dependencies:
         patterns:
           - "*"
+    ignore:
+      # Version 11 ships no net8.0 build; the runtime library packages still do.
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.Text.Json"
+        update-types: ["version-update:semver-major"]
+      # Analyzers and generators don't load in a compiler older than the Roslyn they reference.
+      - dependency-name: "Microsoft.CodeAnalysis.*"
+        update-types: ["version-update:semver-major"]
+      # Majors to take deliberately, each in its own PR.
+      - dependency-name: "Microsoft.SourceLink.GitHub"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.CommandLine"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "System.Security.Cryptography.Pkcs"
+        update-types: ["version-update:semver-major"]
     open-pull-requests-limit: 5
 
   - package-ecosystem: github-actions
