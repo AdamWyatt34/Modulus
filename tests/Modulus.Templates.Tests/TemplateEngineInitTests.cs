@@ -215,6 +215,8 @@ public class TemplateEngineInitTests
             $"<Sdk Name=\"Aspire.AppHost.Sdk\" Version=\"{TemplateEngine.AspireVersion}\" />");
         csproj.Content.ShouldContain("<PackageReference Include=\"Aspire.Hosting.AppHost\" />");
         csproj.Content.ShouldNotContain("Aspire.Hosting.Defaults");
+        csproj.Content.ShouldContain("<PackageReference Include=\"YamlDotNet\" />");
+        csproj.Content.ShouldContain("<NoWarn>$(NoWarn);ASPIRE010</NoWarn>");
         csproj.Content.ShouldNotContain("PackageReference Include=\"Aspire.Hosting.AppHost\" Version=");
 
         var serviceDefaults = outputs.Single(
@@ -223,6 +225,7 @@ public class TemplateEngineInitTests
         serviceDefaults.Content.ShouldNotContain("Version=");
 
         var packages = outputs.Single(o => o.RelativePath == "Directory.Packages.props");
+        packages.Content.ShouldContain("<PackageVersion Include=\"YamlDotNet\" Version=\"18.1.2\" />");
         packages.Content.ShouldContain(
             $"<PackageVersion Include=\"Aspire.Hosting.AppHost\" Version=\"{TemplateEngine.AspireVersion}\" />");
         packages.Content.ShouldContain(
@@ -344,5 +347,40 @@ public class TemplateEngineInitTests
         dockerfile.Content.ShouldContain("ENTRYPOINT [\"dotnet\", \"EShop.WebApi.dll\"]");
 
         outputs.ShouldContain(o => o.RelativePath == ".dockerignore");
+    }
+
+    [Fact]
+    public void GenerateInit_InfrastructureRestrictsDocumentsToTheirOwnGroup()
+    {
+        var outputs = new TemplateEngine().GenerateInit(CreateOptions());
+
+        var extensions = outputs.Single(o => o.RelativePath == "src/BuildingBlocks.Infrastructure/OpenApi/ModuleOpenApiExtensions.cs");
+        extensions.Content.ShouldContain("namespace EShop.BuildingBlocks.Infrastructure.OpenApi;");
+        extensions.Content.ShouldContain("options.ShouldInclude = description => description.GroupName == documentName;");
+        var project = outputs.Single(o => o.RelativePath.EndsWith("/BuildingBlocks.Infrastructure.csproj"));
+        project.Content.ShouldContain("<PackageReference Include=\"Microsoft.AspNetCore.OpenApi\" />");
+        project.Content.ShouldContain("<PackageReference Include=\"Microsoft.OpenApi\" />");
+    }
+
+    [Fact]
+    public void GenerateInit_HostRegeneratesDocumentsOnBuildOnlyWithApiProjects()
+    {
+        var outputs = new TemplateEngine().GenerateInit(CreateOptions());
+        var packages = outputs.Single(o => o.RelativePath == "Directory.Packages.props");
+        packages.Content.ShouldContain("<PackageVersion Include=\"Microsoft.Extensions.ApiDescription.Server\" Version=\"10.0.4\" />");
+        var host = outputs.Single(o => o.RelativePath == "src/EShop.WebApi/EShop.WebApi.csproj").Content.ReplaceLineEndings("\n");
+        host.ShouldContain("<PackageReference Include=\"Microsoft.Extensions.ApiDescription.Server\">\n      <PrivateAssets>all</PrivateAssets>");
+        host.ShouldContain("<OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/../../openapi</OpenApiDocumentsDirectory>");
+        host.ShouldContain("<OpenApiGenerateDocumentsOnBuild>false</OpenApiGenerateDocumentsOnBuild>");
+        host.ShouldContain(@"<ModuleApiProject Include=""..\Modules\*\src\*.Api\*.Api.csproj"" />");
+        host.ShouldContain("<Target Name=\"GenerateModuleOpenApiDocuments\" AfterTargets=\"Build\"");
+        host.ShouldContain("Condition=\"'@(ModuleApiProject)' != '' and '$(OpenApiGenerateDocuments)' == 'true'\"");
+        host.ShouldContain("<CanRunHost Condition=\"'$(SelfContained)' != 'true' or '$(RuntimeIdentifier)' == '$(NETCoreSdkPortableRuntimeIdentifier)'\">true</CanRunHost>");
+        host.ShouldContain("<Message Condition=\"'$(CanRunHost)' != 'true'\" Importance=\"high\" Text=\"openapi/ was not updated: a self-contained $(RuntimeIdentifier) host cannot run on this machine.\" />");
+        host.ShouldContain("<Error Condition=\"'$(CanRunHost)' == 'true' and '$(_OpenApiDocumentsCache)' == ''\"");
+        host.ShouldContain("Microsoft.Extensions.ApiDescription.Server no longer defines _OpenApiDocumentsCache");
+        host.ShouldContain("<Delete Condition=\"'$(CanRunHost)' == 'true'\" Files=\"$(_OpenApiDocumentsCache)\" />\n    <CallTarget Condition=\"'$(CanRunHost)' == 'true'\" Targets=\"GenerateOpenApiDocuments\" />");
+        outputs.Single(o => o.RelativePath == "src/EShop.WebApi/Properties/launchSettings.json")
+            .Content.ShouldContain("\"launchUrl\": \"scalar\"");
     }
 }

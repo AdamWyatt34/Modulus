@@ -14,7 +14,7 @@ public sealed class TemplateEngine
     /// hosting integration injected for <c>--transport rabbitmq</c>), via the
     /// <c>{{AspireVersion}}</c> token. One constant so a version bump is a single edit.
     /// </summary>
-    internal const string AspireVersion = "13.4.6";
+    internal const string AspireVersion = "13.6.5";
 
     private static readonly Assembly ResourceAssembly = typeof(TemplateEngine).Assembly;
 

@@ -39,6 +39,9 @@ EShop/
 ├── Directory.Packages.props
 ├── .editorconfig
 ├── .gitignore
+├── .gitattributes
+├── openapi/
+│   └── .gitkeep
 ├── src/
 │   ├── EShop.WebApi/
 │   │   ├── EShop.WebApi.csproj
@@ -60,6 +63,7 @@ EShop/
 │   ├── BuildingBlocks.Infrastructure/
 │   │   ├── Persistence/           # BaseDbContext, EfRepository, AuditableEntityInterceptor
 │   │   ├── Endpoints/             # IEndpoint, ApiResults
+│   │   ├── OpenApi/               # ModuleOpenApiExtensions
 │   │   ├── Registration/          # IModuleRegistration
 │   │   ├── Outbox/                # Outbox EF configurations, IdempotentDomainEventHandler
 │   │   └── Inbox/                 # Inbox EF configurations
@@ -80,6 +84,8 @@ EShop/
 Key files:
 
 - **`EShop.slnx`** -- The XML-based solution file that all modules will be added to.
+- **`openapi/.gitkeep`** keeps the directory in Git until the first build with an endpoint module. Commit each generated `openapi/EShop.WebApi_<module>.json` file.
+- **`.gitattributes`** marks the OpenAPI JSON files as generated and keeps their line endings at LF.
 - **`Program.cs`** -- The host's composition root. It calls the source-generated `AddModulusHandlers()`, `AddAllModules(builder.Configuration)`, and `MapAllModuleEndpoints()`; modules added later are picked up by the generator, so this file does not need editing per module.
 - **`Directory.Packages.props`** -- Central package management so all projects share the same NuGet package versions; all `ModulusKit.*` packages are pinned to one version.
 - **BuildingBlocks projects** -- Common base types shared across all modules (entities, value objects, endpoint plumbing, module registration contracts).

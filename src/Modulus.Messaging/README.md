@@ -124,6 +124,8 @@ await app.UseModulusMessagingMigrationsAsync(); // applies pending migrations sa
 app.Run();
 ```
 
+In scaffolded hosts with per-module OpenAPI documents, wrap `await app.UseModulusMessagingMigrationsAsync();` in `if (!ModuleOpenApiExtensions.IsGeneratingDocuments)` so builds cannot migrate the database.
+
 ## Switching Transports
 
 Switching between in-memory, RabbitMQ, and Azure Service Bus is a configuration change — flip the `Messaging` section's `Transport` value and supply the matching connection settings (with the transport package registered). No code changes are needed in your handlers or publishers.

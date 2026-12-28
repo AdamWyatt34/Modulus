@@ -87,6 +87,28 @@ When you add a module, the CLI also:
 
 At startup the module is then auto-discovered: the source generator scans the host's referenced assemblies for `IModuleRegistration` implementations and emits the `AddAllModules(...)` / `MapAllModuleEndpoints()` calls that `Program.cs` already makes. No manual composition root file needs to be updated.
 
+### OpenAPI document
+
+For Catalog, `services.AddModuleOpenApi("catalog")` registers a document and `WithGroupName("catalog")` assigns the module's routes to it. Build and commit `openapi/EShop.WebApi_catalog.json` with the module. A module created with `--no-endpoints` registers no document.
+
+If the CLI cannot find `src/BuildingBlocks.Infrastructure/OpenApi/ModuleOpenApiExtensions.cs`, it prints a note and generates the module for a host with a single OpenAPI document.
+
+### Security pin for `System.Security.Cryptography.Pkcs`
+
+If `Directory.Packages.props` contains neither a version for `System.Security.Cryptography.Pkcs` nor an import, the CLI creates the module without the pin and prints a note. To pin the version for GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7, add both entries.
+
+In an `ItemGroup` in `Directory.Packages.props`, add
+
+```xml
+<PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
+```
+
+In an `ItemGroup` in the module's infrastructure project (for example, `Catalog.Infrastructure.csproj`), add
+
+```xml
+<PackageReference Include="System.Security.Cryptography.Pkcs" />
+```
+
 ## Examples
 
 **Add a module with all five layers:**

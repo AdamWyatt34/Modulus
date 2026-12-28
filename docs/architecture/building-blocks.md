@@ -6,7 +6,7 @@ Building blocks are the shared base classes and interfaces that every module in 
 src/
 ├── BuildingBlocks.Domain/           # Entity, AggregateRoot, ValueObject, StronglyTypedId, domain event contracts
 ├── BuildingBlocks.Application/      # IRepository, Pagination
-├── BuildingBlocks.Infrastructure/   # BaseDbContext, EfRepository, IModuleRegistration, IEndpoint, outbox/inbox configs
+├── BuildingBlocks.Infrastructure/   # BaseDbContext, EfRepository, IModuleRegistration, IEndpoint, ModuleOpenApiExtensions, outbox/inbox configs
 └── BuildingBlocks.Integration/      # IIntegrationEvent re-export
 ```
 

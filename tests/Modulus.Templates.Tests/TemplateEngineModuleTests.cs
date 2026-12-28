@@ -154,4 +154,18 @@ public class TemplateEngineModuleTests
             output.RelativePath.ShouldNotContain("{{", customMessage: $"Unresolved token found in path {output.RelativePath}");
         }
     }
+
+    [Fact]
+    public void GenerateModule_UsesTheSameNameForDocumentAndEndpointGroup()
+    {
+        var outputs = new TemplateEngine().GenerateModule(CreateOptions());
+
+        var module = outputs.Single(o => o.RelativePath.EndsWith("/CatalogModule.cs"));
+        module.Content.ShouldContain("using EShop.BuildingBlocks.Infrastructure.OpenApi;");
+        module.Content.ShouldContain("services.AddModuleOpenApi(\"catalog\");");
+        var endpoints = outputs.Single(o => o.RelativePath.EndsWith("/CatalogEndpointRegistration.cs"));
+        const string group = "app.MapGroup(\"/api/catalog\").WithGroupName(\"catalog\")";
+        endpoints.Content.ShouldContain(group + ";");
+        endpoints.Content.ShouldContain(group + ".RequireAuthorization();");
+    }
 }

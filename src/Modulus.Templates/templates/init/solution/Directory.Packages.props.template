@@ -43,6 +43,7 @@
 
     <!-- API Documentation -->
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.4" />
+    <PackageVersion Include="Microsoft.Extensions.ApiDescription.Server" Version="10.0.4" />
     <!-- Transitive of Microsoft.AspNetCore.OpenApi: 2.0.x has GHSA-v5pm-xwqc-g5wc. Promoted to a
          direct PackageReference in the WebApi project so this pin binds without transitive
          pinning. Stays on the 2.x line for AspNetCore.OpenApi compatibility. -->
@@ -52,6 +53,7 @@
     <!-- Aspire (used by the aspire/ projects when scaffolded with the aspire flag; harmless otherwise) -->
     <PackageVersion Include="Aspire.Hosting.AppHost" Version="{{AspireVersion}}" />
     <PackageVersion Include="Aspire.Hosting.RabbitMQ" Version="{{AspireVersion}}" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="10.7.0" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="10.7.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.16.0" />

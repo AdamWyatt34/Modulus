@@ -92,6 +92,33 @@ public sealed class AddModuleHandler(
                 }
             }
         }
+        else if (!fileSystem.FileExists(Path.Combine(solutionRoot, "src", "BuildingBlocks.Infrastructure",
+                     "OpenApi", "ModuleOpenApiExtensions.cs")))
+        {
+            // Hosts without per-module documents publish only the default document, which omits endpoints that name a group.
+            var group = $".WithGroupName(\"{moduleName.ToLowerInvariant()}\")";
+            for (var i = 0; i < filtered.Count; i++)
+            {
+                var output = filtered[i];
+                if (output.RelativePath.EndsWith("Module.cs", StringComparison.OrdinalIgnoreCase))
+                    filtered[i] = output with { Content = StripModuleOpenApi(output.Content) };
+                else if (output.RelativePath.EndsWith("EndpointRegistration.cs", StringComparison.OrdinalIgnoreCase))
+                    filtered[i] = output with { Content = output.Content.Replace(group, "") };
+            }
+
+            console.WriteLine($"Note: src/BuildingBlocks.Infrastructure/OpenApi/ModuleOpenApiExtensions.cs was not found, so '{moduleName}' is generated for a host with a single OpenAPI document.");
+        }
+
+        if (MissingPkcsVersion(Path.Combine(solutionRoot, "Directory.Packages.props")))
+        {
+            var index = filtered.FindIndex(o => o.RelativePath.EndsWith($"{moduleName}.Infrastructure.csproj", StringComparison.Ordinal));
+            var project = filtered[index];
+            var lines = project.Content.Split('\n').ToList();
+            var pin = lines.FindIndex(line => line.Contains("PackageReference Include=\"System.Security.Cryptography.Pkcs\""));
+            lines.RemoveRange(pin - 1, 2);
+            filtered[index] = project with { Content = string.Join('\n', lines) };
+            console.WriteLine($"Note: Directory.Packages.props has no version for System.Security.Cryptography.Pkcs, so '{moduleName}' is created without that security pin. To add it, declare a PackageVersion there and a PackageReference in {moduleName}.Infrastructure.csproj.");
+        }
 
         var moduleRoot = Path.Combine("src", "Modules", moduleName);
         var plannedFiles = filtered
@@ -330,9 +357,42 @@ public sealed class AddModuleHandler(
         return string.Join('\n', lines);
     }
 
-    internal static string StripApiReferencesFromModuleClass(string content)
+    private bool MissingPkcsVersion(string path)
+    {
+        if (!fileSystem.FileExists(path))
+            return false;
+
+        try
+        {
+            return !XDocument.Parse(fileSystem.ReadAllText(path)).Descendants()
+                .Any(element => element.Name.LocalName == "Import"
+                    || element.Name.LocalName == "PackageVersion"
+                    && string.Equals((string?)element.Attribute("Include"), "System.Security.Cryptography.Pkcs", StringComparison.OrdinalIgnoreCase));
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
+    }
+
+    private static string StripModuleOpenApi(string content)
     {
         var lines = content.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        lines.RemoveAll(l => l.EndsWith(".BuildingBlocks.Infrastructure.OpenApi;", StringComparison.Ordinal));
+        var registration = lines.FindIndex(l => l.Contains("AddModuleOpenApi("));
+        if (registration >= 0)
+        {
+            lines.RemoveAt(registration);
+            if (registration < lines.Count && string.IsNullOrWhiteSpace(lines[registration]))
+                lines.RemoveAt(registration);
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    internal static string StripApiReferencesFromModuleClass(string content)
+    {
+        var lines = StripModuleOpenApi(content).Split('\n').Select(l => l.TrimEnd('\r')).ToList();
 
         lines.RemoveAll(l => l.TrimStart().StartsWith("using") && l.Contains(".Api.Endpoints"));
 

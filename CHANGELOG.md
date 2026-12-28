@@ -5,14 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [4.1.0] - 2026-11-29
+## [4.1.0] - 2026-12-27
 
-Coordinated release of all ten packages at 4.1.0. Fixes four scaffold/library defects that silently undermined multi-module solutions (see Fixed), plus the dependency-floor raise below. The API change is additive; the one behavior change is that `UnitOfWorkBehavior` now throws on several distinct plain `IUnitOfWork` registrations instead of saving only the last.
+Coordinated release of all ten packages at 4.1.0. New solutions write one OpenAPI contract per module (see Added). Fixes scaffold, CLI and library defects, four of which silently undermined multi-module solutions (see Fixed), and raises the dependency floors below. The API change is additive; the one behavior change in the libraries is that `UnitOfWorkBehavior` now throws on several distinct plain `IUnitOfWork` registrations instead of saving only the last.
 
 **Action required for existing multi-module solutions**: in each `{Module}Module.cs`, replace `services.AddScoped<IUnitOfWork>(sp => sp.GetRequiredService<{Module}DbContext>())` with `services.AddModuleUnitOfWork<{Module}DbContext>(global::{Root}.{Module}.Application.AssemblyReference.Assembly)` (plus `using Modulus.Mediator;`), and copy the new `AssertNoCrossModuleDependencies` helper into each module's `LayerDependencyTests.cs`. `modulus doctor` flags the first; see Fixed below for why both matter.
 
 ### Fixed
 
+- `modulus add-module` works again in solutions whose `Directory.Packages.props` has no `System.Security.Cryptography.Pkcs` version, such as those created with 4.0.0. If the file has no imports, the CLI creates the module without the security pin and prints a note explaining how to add it.
+- Removing a module keeps host references to modules whose names end with the same text, such as `BackOrders` when removing `Orders`.
 - **Multi-module commands silently not persisted** (`UnitOfWorkBehavior`, module template): every scaffolded module registered `services.AddScoped<IUnitOfWork>(...)`, so the container resolved only the **last** module's DbContext. `UnitOfWorkBehavior` saved that one, and commands in every other module returned success without writing anything. The behavior now saves the unit of work registered for the command's assembly via the new `AddModuleUnitOfWork`. A single plain `IUnitOfWork` registration still works as before (single-context apps), and no registration is still a no-op. Several *distinct* plain registrations now throw `InvalidOperationException` **before** the handler runs instead of dropping data. The module template, `samples/SampleApp` and the docs use `AddModuleUnitOfWork`; docs no longer show handlers injecting `IUnitOfWork` and saving manually, which got another module's context in multi-module apps.
 - **MOD001 never ran in scaffolded modules** (`ModuleBoundaryAnalyzer`): `modulus add-module` names projects `{Module}.{Layer}` (`Orders.Application`) while namespaces carry the solution prefix (`EShop.Orders.Application`). The analyzer required the prefix in the assembly name, so it skipped every scaffolded module and never reported a cross-module reference. It now recovers the prefix from the namespaces the project declares.
 - **MOD001 false positive on test projects**: `EShop.Tests.Integration` parsed as module `Tests`, layer `Integration`, so a cross-module end-to-end suite failed to build. Assemblies with a `Tests`/`Test` segment are no longer treated as modules.
@@ -21,14 +23,24 @@ Coordinated release of all ten packages at 4.1.0. Fixes four scaffold/library de
 
 ### Added
 
+- New solutions write one OpenAPI document per module with endpoints to `openapi/` on every build. Commit these files alongside the code. If two types in one document share a schema name, the build fails and names both types.
+- `modulus remove-module` lists the module's document in the dry run and deletes it with `--confirm`.
 - `ServiceCollectionExtensions.AddModuleUnitOfWork<TUnitOfWork>(params Assembly[] commandAssemblies)` (ModulusKit.Mediator): registers a module's unit of work as a keyed service per command assembly; `UnitOfWorkKeys.For(Assembly)` exposes the key.
 - `modulus doctor` **Unit of work** check: warns when more than one module registers a plain `AddScoped<IUnitOfWork>`, with the replacement line.
 
 ### Changed
 
-- **Dependency floors — Microsoft.Extensions.\* 10.0.11**: every `Microsoft.Extensions.*` reference (DependencyInjection, Logging, Configuration, Hosting.Abstractions, Diagnostics.\*) moves from 10.0.3 to 10.0.11 as one coordinated set, so the published packages' minimum versions stay consistent with each other. The `modulus init` scaffold and `samples/SampleApp` pin the same versions — a scaffold that pins the Microsoft.Extensions packages *below* what ModulusKit requires fails restore with NU1605/NU1109 downgrade errors, so existing solutions upgrading to this release should raise their own `Directory.Packages.props` pins to 10.0.11 alongside the ModulusKit packages.
-- **Testcontainers 4.14.0** (`Testcontainers.RabbitMq`/`.ServiceBus` in the repo test suites; `Testcontainers.MsSql` in the scaffold and sample): 4.13.0 and earlier depend on SSH.NET 2025.1.0, which carries GHSA-q939-rpr3-3284 (High) and fails the CI vulnerability scan; 4.14.0 moves to SSH.NET 2026.0.0.
-- Test/build tooling: Microsoft.NET.Test.Sdk 18.9.0, coverlet.collector 10.0.1, xunit.runner.visualstudio 4.0.0 (still on xunit 2.9.3), MinVer 7.0.0, Microsoft.SourceLink.GitHub 10.0.400, System.CommandLine 2.0.11, RabbitMQ.Client 7.2.2. GitHub Actions: `actions/checkout` v7, `actions/setup-node` v7, `actions/upload-pages-artifact` v5, `github/codeql-action` v4, `codecov/codecov-action` v7.
+- In new solutions, the host serializes enums as names. JSON numbers are strict, so a client must send `42` instead of `"42"` for a numeric field.
+- In new solutions, Scalar moves from `/scalar/v1` to `/scalar` and offers a document picker in Development. Each module with endpoints gets its own `/openapi/<module>.json` in place of `/openapi/v1.json`.
+- In new solutions, `dotnet build` and `dotnet publish` start the host to write module documents. Guard migrations, seeding and checks for required settings with `if (!ModuleOpenApiExtensions.IsGeneratingDocuments)`.
+- **Dependency floors — Microsoft.Extensions.\* 10.0.12, FluentValidation 12.2.0**: every `Microsoft.Extensions.*` reference (DependencyInjection, Logging, Configuration, Hosting.Abstractions, Diagnostics.\*) moves from 10.0.3 to 10.0.11 or 10.0.12, and FluentValidation from 12.1.1 to 12.2.0. The `modulus init` scaffold and `samples/SampleApp` pin the same versions — a scaffold that pins the Microsoft.Extensions packages *below* what ModulusKit requires fails restore with NU1605/NU1109 downgrade errors, so existing solutions upgrading to this release should raise their own `Directory.Packages.props` pins to `Microsoft.Extensions.*` 10.0.12 and FluentValidation 12.2.0 alongside the ModulusKit packages.
+- **Testcontainers** (`Testcontainers.RabbitMq`/`.ServiceBus` 4.16.0 in the repo test suites; `Testcontainers.MsSql` 4.14.0 in the scaffold and sample): 4.13.0 and earlier depend on SSH.NET 2025.1.0, which carries GHSA-q939-rpr3-3284 (High) and fails the CI vulnerability scan; 4.14.0 moves to SSH.NET 2026.0.0.
+- Test/build tooling: Microsoft.NET.Test.Sdk 18.10.1, coverlet.collector 10.1.0, xunit.runner.visualstudio 4.0.1 (still on xunit 2.9.3), MinVer 8.0.0, Microsoft.SourceLink.GitHub 10.0.401, System.CommandLine 2.0.12, RabbitMQ.Client 7.2.2. GitHub Actions: `actions/checkout` v7, `actions/setup-node` v7, `actions/upload-pages-artifact` v5, `github/codeql-action` v4, `codecov/codecov-action` v7.
+
+### Security
+
+- Raised the `System.Text.Json` floor to 10.0.16 on `net8.0` for `ModulusKit.Messaging` and packages that depend on it (GHSA-jhxf-6qff-p2jg, GHSA-mr7c-36pq-2g89).
+- Aspire scaffolds use Aspire 13.6.5 (GHSA-f7vh-h5g3-7jrh, GHSA-4g86-54fm-h9h8) and pin YamlDotNet 18.1.2 (GHSA-r5w3-c3gf-w53h).
 
 ## [4.0.0] - 2026-07-26
 

@@ -34,7 +34,9 @@ Work on a clean branch so a failed attempt is one `git reset --hard` away.
 
 7. **Messaging caution — integration events**: renaming the Integration *namespace* changes each event's wire type name (topics/exchanges derive from the full type name). If other deployments consume these events, treat this as a [drain-before-upgrade](/messaging/migrating-from-masstransit#upgrade-procedure-drain-before-upgrade) change, and expect new broker topology (old exchanges/topics remain and can be deleted). The inbox/outbox tables store assembly-qualified type names — drain the outbox before renaming (`modulus outbox list-failed` should be empty and no rows pending).
 
-8. **Verify**:
+8. **Rename the OpenAPI document** if the module registers one. Change the arguments of `AddModuleOpenApi` and `WithGroupName` from `"orders"` to `"sales"`, including the authorization example. Delete `openapi/<Solution>.WebApi_orders.json` and commit `openapi/<Solution>.WebApi_sales.json` after the build.
+
+9. **Verify**:
 
    ```powershell
    dotnet build

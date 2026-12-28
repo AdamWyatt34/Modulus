@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/../../openapi</OpenApiDocumentsDirectory>
+    <OpenApiGenerateDocumentsOnBuild>false</OpenApiGenerateDocumentsOnBuild>
   </PropertyGroup>
 
   <ItemGroup>
@@ -16,11 +18,33 @@
     <!-- Direct reference solely to pin the vulnerable transitive (GHSA-v5pm-xwqc-g5wc). -->
     <PackageReference Include="Microsoft.OpenApi" />
     <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="Microsoft.Extensions.ApiDescription.Server">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
     <!-- Design-time assets only: enables `dotnet ef` / `modulus add-migration` against module contexts -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
   </ItemGroup>
+
+  <ItemGroup>
+    <ModuleApiProject Include="..\Modules\*\src\*.Api\*.Api.csproj" />
+  </ItemGroup>
+
+  <!-- Replaces the package's own target, which OpenApiGenerateDocumentsOnBuild turns off: that one skips the
+       run when only a module changed. With no Api project there is no document and the generator fails. -->
+  <Target Name="GenerateModuleOpenApiDocuments" AfterTargets="Build"
+          Condition="'@(ModuleApiProject)' != '' and '$(OpenApiGenerateDocuments)' == 'true'">
+    <PropertyGroup>
+      <CanRunHost Condition="'$(SelfContained)' != 'true' or '$(RuntimeIdentifier)' == '$(NETCoreSdkPortableRuntimeIdentifier)'">true</CanRunHost>
+    </PropertyGroup>
+    <Message Condition="'$(CanRunHost)' != 'true'" Importance="high" Text="openapi/ was not updated: a self-contained $(RuntimeIdentifier) host cannot run on this machine." />
+    <Error Condition="'$(CanRunHost)' == 'true' and '$(_OpenApiDocumentsCache)' == ''"
+           Text="This version of Microsoft.Extensions.ApiDescription.Server no longer defines _OpenApiDocumentsCache. Documents in openapi/ would go stale. Update this target or go back to the previous package version." />
+    <Delete Condition="'$(CanRunHost)' == 'true'" Files="$(_OpenApiDocumentsCache)" />
+    <CallTarget Condition="'$(CanRunHost)' == 'true'" Targets="GenerateOpenApiDocuments" />
+  </Target>
 
 </Project>

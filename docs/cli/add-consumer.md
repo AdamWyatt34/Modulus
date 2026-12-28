@@ -84,6 +84,8 @@ builder.Services.AddModulusMessaging(builder.Configuration, options =>
 });
 ```
 
+In hosts with per-module OpenAPI documents, [switch to the in-memory transport during generation](/messaging/#building-openapi-documents) so builds can run without a broker.
+
 ## Examples
 
 **Consume an event whose source is auto-detected:**

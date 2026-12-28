@@ -1,5 +1,4 @@
 using System.Xml;
-using System.Xml.Linq;
 
 namespace Modulus.Cli.Infrastructure;
 
@@ -21,25 +20,55 @@ public static class ProjectReferenceEditor
     /// so comments and unrelated nodes are ignored, and matches on the file name so it's
     /// independent of how the relative path is spelled and which separator it uses.
     /// </summary>
-    public static bool HasReferenceTo(string csprojXml, string expectedCsprojFileName)
+    public static bool HasReferenceTo(string csprojXml, string expectedCsprojFileName) =>
+        ReferenceSpans(csprojXml, expectedCsprojFileName).Count > 0;
+
+    private static List<(int Start, int End)> ReferenceSpans(string xml, string expectedCsprojFileName)
     {
-        XDocument document;
+        var lineStarts = new List<int> { 0 };
+        for (var i = 0; i < xml.Length; i++)
+            if (xml[i] == '\n' || (xml[i] == '\r' && (i + 1 == xml.Length || xml[i + 1] != '\n')))
+                lineStarts.Add(i + 1);
+
+        var matches = new List<(int Start, int End)>();
+        using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Ignore });
+        var position = (IXmlLineInfo)reader;
+        int Offset() => lineStarts[position.LineNumber - 1] + position.LinePosition - 1;
+
         try
         {
-            document = XDocument.Parse(csprojXml);
+            while (reader.Read())
+            {
+                if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "ProjectReference"
+                    || reader.GetAttribute("Include") is not { } include
+                    || !string.Equals(FileNameOf(include), expectedCsprojFileName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var start = Offset() - 1;
+                int end;
+                if (reader.IsEmptyElement)
+                {
+                    // The last quoted value can itself contain "/>".
+                    reader.MoveToAttribute(reader.AttributeCount - 1);
+                    var quote = xml.IndexOfAny(['"', '\''], Offset());
+                    end = xml.IndexOf('>', xml.IndexOf(xml[quote], quote + 1) + 1);
+                    reader.MoveToElement();
+                }
+                else
+                {
+                    reader.ReadSubtree().Close();
+                    end = xml.IndexOf('>', Offset());
+                }
+
+                matches.Add((start, end + 1));
+            }
         }
         catch (XmlException)
         {
-            // Callers validate well-formedness up front where it matters; treat an unparseable
-            // file as "reference not present" so wiring is attempted rather than silently skipped.
-            return false;
+            return [];
         }
 
-        return document.Descendants()
-            .Where(element => element.Name.LocalName == "ProjectReference")
-            .Select(element => (string?)element.Attribute("Include"))
-            .Where(include => !string.IsNullOrWhiteSpace(include))
-            .Any(include => string.Equals(FileNameOf(include!), expectedCsprojFileName, StringComparison.OrdinalIgnoreCase));
+        return matches;
     }
 
     /// <summary>
@@ -59,26 +88,33 @@ public static class ProjectReferenceEditor
     }
 
     /// <summary>
-    /// Removes every line declaring a <c>ProjectReference</c> to <paramref name="expectedCsprojFileName"/>.
-    /// Presence (and the <paramref name="removed"/> flag) is decided the same way as
-    /// <see cref="HasReferenceTo"/> — via parsed XML — so a reference is reliably found
-    /// regardless of the relative path depth used to spell it; the file name always appears
-    /// as a substring of that line, so the line-scoped removal below matches it regardless of
-    /// spelling. Returns the content unchanged when no matching reference exists.
+    /// Removes every <c>ProjectReference</c> to <paramref name="expectedCsprojFileName"/> by exact
+    /// file name, so commented-out references and longer names ending in the same file name survive.
     /// </summary>
     public static string RemoveReference(string csprojContent, string expectedCsprojFileName, out bool removed)
     {
-        removed = HasReferenceTo(csprojContent, expectedCsprojFileName);
-        if (!removed)
+        var matches = ReferenceSpans(csprojContent, expectedCsprojFileName);
+        removed = matches.Count > 0;
+        for (var i = matches.Count - 1; i >= 0; i--)
         {
-            return csprojContent;
+            var (start, end) = matches[i];
+            var lineStart = csprojContent.LastIndexOfAny(['\r', '\n'], start) + 1;
+            var lineEnd = csprojContent.IndexOfAny(['\r', '\n'], end);
+            if (lineEnd < 0)
+                lineEnd = csprojContent.Length;
+            else
+                lineEnd += csprojContent.AsSpan(lineEnd).StartsWith("\r\n", StringComparison.Ordinal) ? 2 : 1;
+            if (csprojContent.AsSpan(lineStart, start - lineStart).IsWhiteSpace()
+                && csprojContent.AsSpan(end, lineEnd - end).IsWhiteSpace())
+            {
+                start = lineStart;
+                end = lineEnd;
+            }
+
+            csprojContent = csprojContent.Remove(start, end - start);
         }
 
-        var lines = csprojContent.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        lines.RemoveAll(l => l.Contains("ProjectReference", StringComparison.Ordinal)
-            && l.Contains(expectedCsprojFileName, StringComparison.OrdinalIgnoreCase));
-
-        return string.Join('\n', lines);
+        return csprojContent;
     }
 
     /// <summary>

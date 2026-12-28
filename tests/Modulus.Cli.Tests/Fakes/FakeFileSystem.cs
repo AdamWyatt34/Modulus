@@ -33,8 +33,17 @@ public sealed class FakeFileSystem : IFileSystem
         RegisterParentDirectories(normalized);
     }
 
+    public List<string> Deletions { get; } = [];
+
+    public void DeleteFile(string path)
+    {
+        Deletions.Add(Normalize(path));
+        _files.Remove(Normalize(path));
+    }
+
     public void DeleteDirectory(string path, bool recursive)
     {
+        Deletions.Add(Normalize(path));
         var normalized = Normalize(path);
 
         if (!_directories.Contains(normalized))

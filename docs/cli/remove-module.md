@@ -8,6 +8,8 @@ modulus remove-module <ModuleName> [--solution <path>] [--confirm] [--force]
 
 **Dry-run by default.** Without `--confirm`, the command only prints what would happen — every project that would be removed from the `.slnx`, the directories that would be deleted, and any cross-module references it found — and changes nothing.
 
+If `openapi/<Solution>.WebApi_<module>.json` exists, the dry run lists it under `Delete file`. With `--confirm`, the command deletes that file before removing the module directory.
+
 ## Cross-module reference protection
 
 If another module holds a `ProjectReference` into the module being removed (typically to its `Integration` project, wired by [`modulus add-consumer`](./add-consumer)), the removal is blocked and the referencing projects are listed. Remove those references first, or pass `--force` to proceed anyway — the referencing modules will then fail to build until you clean them up.

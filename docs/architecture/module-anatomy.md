@@ -264,6 +264,8 @@ public sealed class CatalogModule : IModuleRegistration
 {
     public static IServiceCollection ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
+        services.AddModuleOpenApi("catalog");
+
         services.AddDbContext<CatalogDbContext>((sp, options) =>
         {
             options.UseSqlServer(configuration.GetConnectionString("Default"));

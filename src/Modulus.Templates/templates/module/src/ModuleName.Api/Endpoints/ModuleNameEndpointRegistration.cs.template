@@ -13,12 +13,12 @@ public static class {{ModuleName}}EndpointRegistration
         // auth on every endpoint in this module. Individual endpoints can then opt out with
         // .AllowAnonymous() in their MapEndpoint call.
         //
-        //   var group = app.MapGroup("/api/{{ModuleNameLower}}").RequireAuthorization();
+        //   var group = app.MapGroup("/api/{{ModuleNameLower}}").WithGroupName("{{ModuleNameLower}}").RequireAuthorization();
         //
         // The default below is anonymous because Program.cs ships with AddAuthentication()
         // alone (no registered scheme) — calling RequireAuthorization without a scheme would
         // throw "No authenticationScheme was specified" on the first request.
-        var group = app.MapGroup("/api/{{ModuleNameLower}}");
+        var group = app.MapGroup("/api/{{ModuleNameLower}}").WithGroupName("{{ModuleNameLower}}");
 
         var endpoints = typeof({{ModuleName}}EndpointRegistration).Assembly
             .GetTypes()

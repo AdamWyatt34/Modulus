@@ -1,3 +1,4 @@
+using System.Xml.Linq;
 using Modulus.Cli.Handlers;
 using Modulus.Cli.Infrastructure;
 using Modulus.Cli.Tests.Fakes;
@@ -64,6 +65,35 @@ public class RemoveModuleHandlerTests
             "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
     }
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    [InlineData("\r\r\n")]
+    [InlineData("\r\n", "<!-- stray\rreturn -->")]
+    [InlineData("\n", "<!DOCTYPE Project>")]
+    public void RemoveReference_PreservesOtherElementsAndLineEndings(string newline, string prefix = "")
+    {
+        const string other = """<ProjectReference Include="BackOrders.csproj" />""";
+        const string orders = """<ProjectReference Include="Orders.csproj" />""";
+        var before = $"{prefix}<Project><ItemGroup>{newline}  <!-- keep -->{newline}";
+        var after = $"  {other}{newline}</ItemGroup></Project>{newline}";
+        var wrapped = $"<ProjectReference{newline}    Include=\"Orders.csproj\" Condition=\"'a/>' != 'b'\" />";
+        var withChildren = $"<ProjectReference Include=\"Orders.csproj\">{newline}    <PrivateAssets>all</PrivateAssets>{newline}  </ProjectReference>";
+
+        foreach (var reference in new[] { $"  {wrapped}{newline}", $"  {withChildren}{newline}", orders })
+        {
+            var xml = before + reference + after;
+            ProjectReferenceEditor.HasReferenceTo(xml, "Orders.csproj").ShouldBeTrue();
+            var result = ProjectReferenceEditor.RemoveReference(xml, "Orders.csproj", out var removed);
+
+            removed.ShouldBeTrue();
+            var blankLine = newline == "\r\r\n" && reference != orders ? "\r\n" : "";
+            result.ShouldBe(before + blankLine + after);
+            XDocument.Parse(result).Descendants("ProjectReference").Single().Attribute("Include")!.Value.ShouldBe("BackOrders.csproj");
+        }
+    }
+
     [Fact]
     public async Task RemoveModule_dry_run_by_default_lists_actions_and_deletes_nothing()
     {
@@ -79,6 +109,7 @@ public class RemoveModuleHandlerTests
         _proc.Invocations.ShouldBeEmpty();
         _console.Lines.ShouldContain(l => l.Contains("Dry run"));
         _console.Lines.ShouldContain(l => l.Contains("--confirm to apply"));
+        _console.Lines.ShouldNotContain(l => l.Contains("Delete file:"));
     }
 
     [Fact]
@@ -448,5 +479,54 @@ public class RemoveModuleHandlerTests
 
         result.ShouldBe(0);
         _fs.ReadAllText(rootTestCsproj).ShouldContain("Catalog.Api.csproj");
+    }
+
+    [Fact]
+    public async Task RemoveModule_previews_then_deletes_the_document_before_the_directory()
+    {
+        SeedModulusSolution();
+        SeedCatalogModule();
+        const string document = @"C:\work\EShop\openapi\EShop.WebApi_catalog.json";
+        _fs.SeedFile(document, "{}");
+        var handler = CreateHandler();
+
+        (await handler.ExecuteAsync("Catalog", Slnx, confirm: false, force: false)).ShouldBe(0);
+        _console.Lines.ShouldContain(line => line.Replace('/', '\\') == $"  Delete file: {document}");
+        _fs.Deletions.ShouldBeEmpty();
+        _fs.FileExists(document).ShouldBeTrue();
+
+        (await handler.ExecuteAsync("Catalog", Slnx, confirm: true, force: false)).ShouldBe(0);
+        _fs.FileExists(document).ShouldBeFalse();
+        _fs.Deletions.ShouldBe(new[] { _fs.GetFullPath(document), _fs.GetFullPath(ModuleRoot) });
+    }
+
+    [Fact]
+    public async Task RemoveModule_keeps_other_documents_and_references_with_the_same_suffix()
+    {
+        SeedModulusSolution();
+        SeedCatalogModule();
+        _fs.SeedFile(@"C:\work\EShop\src\Modules\Orders\src\Orders.Infrastructure\Orders.Infrastructure.csproj", "<Project />");
+        const string prefix = @"C:\work\EShop\openapi\EShop.WebApi_";
+        foreach (var name in new[] { "orders", "backorders", "back_orders", "catalog" })
+            _fs.SeedFile(prefix + name + ".json", "{}");
+        _fs.SeedFile(HostCsprojPath, """
+            <Project>
+              <ItemGroup>
+                <ProjectReference Include="..\Orders.Infrastructure.csproj" />
+                <ProjectReference Include="..\BackOrders.Infrastructure.csproj" />
+                <ProjectReference Include="../Back_Orders.Infrastructure.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+
+        (await CreateHandler().ExecuteAsync("Orders", Slnx, confirm: true, force: false)).ShouldBe(0);
+
+        _fs.FileExists(prefix + "orders.json").ShouldBeFalse();
+        foreach (var name in new[] { "backorders", "back_orders", "catalog" })
+            _fs.FileExists(prefix + name + ".json").ShouldBeTrue();
+        var host = _fs.ReadAllText(HostCsprojPath);
+        ProjectReferenceEditor.HasReferenceTo(host, "Orders.Infrastructure.csproj").ShouldBeFalse();
+        ProjectReferenceEditor.HasReferenceTo(host, "BackOrders.Infrastructure.csproj").ShouldBeTrue();
+        ProjectReferenceEditor.HasReferenceTo(host, "Back_Orders.Infrastructure.csproj").ShouldBeTrue();
     }
 }
