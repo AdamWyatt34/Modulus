@@ -136,6 +136,6 @@ static Modulus.Mediator.Abstractions.ResultExtensions.Tap<TValue>(this System.Th
 static Modulus.Mediator.Abstractions.ValidationResult.WithErrors(params Modulus.Mediator.Abstractions.Error[]! errors) -> Modulus.Mediator.Abstractions.ValidationResult!
 static Modulus.Mediator.Abstractions.ValidationResult<TValue>.WithErrors(params Modulus.Mediator.Abstractions.Error[]! errors) -> Modulus.Mediator.Abstractions.ValidationResult<TValue>!
 static readonly Modulus.Mediator.Abstractions.Error.None -> Modulus.Mediator.Abstractions.Error
-virtual Modulus.Mediator.Abstractions.RequestHandlerDelegate<TResponse>.Invoke() -> System.Threading.Tasks.Task<TResponse>!
+virtual Modulus.Mediator.Abstractions.RequestHandlerDelegate<TResponse>.Invoke(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<TResponse>!
 ~override Modulus.Mediator.Abstractions.Error.Equals(object obj) -> bool
 ~override Modulus.Mediator.Abstractions.Error.ToString() -> string

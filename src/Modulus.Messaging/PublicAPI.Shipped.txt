@@ -40,6 +40,8 @@ Modulus.Messaging.MessagingOptions.FullyQualifiedNamespace.set -> void
 Modulus.Messaging.MessagingOptions.MessagingOptions() -> void
 Modulus.Messaging.MessagingOptions.OutboxBatchSize.get -> int
 Modulus.Messaging.MessagingOptions.OutboxBatchSize.set -> void
+Modulus.Messaging.MessagingOptions.OutboxClaimLease.get -> System.TimeSpan
+Modulus.Messaging.MessagingOptions.OutboxClaimLease.set -> void
 Modulus.Messaging.MessagingOptions.OutboxPollInterval.get -> System.TimeSpan
 Modulus.Messaging.MessagingOptions.OutboxPollInterval.set -> void
 Modulus.Messaging.MessagingOptions.PrefetchCount.get -> int
