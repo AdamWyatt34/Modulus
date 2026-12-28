@@ -28,6 +28,7 @@ internal static class CapturingProcessRunner
         psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         psi.Environment["UseSharedCompilation"] = "false";
         psi.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+        psi.Environment["KUBB_DISABLE_TELEMETRY"] = "1";
 
         foreach (var arg in arguments)
             psi.ArgumentList.Add(arg);

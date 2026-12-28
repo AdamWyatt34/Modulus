@@ -19,6 +19,11 @@ public static class InitCommand
         };
         outputOption.Aliases.Add("-o");
 
+        var webOption = new Option<bool>("--web")
+        {
+            Description = "Include a React frontend with a generated client for each module.",
+        };
+
         var aspireOption = new Option<bool>("--aspire")
         {
             Description = "Include .NET Aspire AppHost and ServiceDefaults projects",
@@ -47,7 +52,7 @@ public static class InitCommand
 
         var noRestoreOption = new Option<bool>("--no-restore")
         {
-            Description = "Skip running 'dotnet restore' after scaffolding.",
+            Description = "Skip dotnet restore, npm install and npm run codegen.",
         };
 
         var ciOption = new Option<string?>("--ci")
@@ -65,6 +70,7 @@ public static class InitCommand
             solutionNameArg,
             outputOption,
             aspireOption,
+            webOption,
             transportOption,
             noGitOption,
             modulusKitVersionOption,
@@ -104,7 +110,8 @@ public static class InitCommand
                 dryRun,
                 noRestore,
                 ci,
-                dockerfile);
+                dockerfile,
+                parseResult.GetValue(webOption));
         });
 
         return command;

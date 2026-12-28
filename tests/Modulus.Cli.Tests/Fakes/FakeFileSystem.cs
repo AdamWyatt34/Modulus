@@ -82,8 +82,13 @@ public sealed class FakeFileSystem : IFileSystem
         return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 
+    public string? FailWriteAt { get; set; }
+
     public void WriteAllText(string path, string content)
     {
+        if (FailWriteAt != null && Normalize(path) == Normalize(FailWriteAt))
+            throw new IOException($"Interrupted write to {path}.");
+
         var normalized = Normalize(path);
         _files[normalized] = content;
         var dir = GetParentDirectory(normalized);

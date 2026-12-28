@@ -4,6 +4,26 @@ namespace Modulus.Cli.Infrastructure;
 
 public sealed class ProcessRunner : IProcessRunner
 {
+    public string? FindOnPath(string command)
+    {
+        string[] extensions = OperatingSystem.IsWindows() ? [".exe", ".cmd"] : [""];
+        foreach (var entry in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+        {
+            var directory = entry.Trim().Trim('"');
+            if (!Path.IsPathFullyQualified(directory))
+                continue;
+
+            foreach (var extension in extensions)
+            {
+                var path = Path.Combine(directory, command + extension);
+                if (File.Exists(path))
+                    return Path.GetFullPath(path);
+            }
+        }
+
+        return null;
+    }
+
     public async Task<int> RunAsync(
         string command,
         IReadOnlyList<string> arguments,
@@ -27,6 +47,7 @@ public sealed class ProcessRunner : IProcessRunner
         psi.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         psi.Environment["UseSharedCompilation"] = "false";
         psi.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+        psi.Environment["KUBB_DISABLE_TELEMETRY"] = "1";
 
         foreach (var arg in arguments)
             psi.ArgumentList.Add(arg);

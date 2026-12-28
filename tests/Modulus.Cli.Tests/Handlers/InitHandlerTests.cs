@@ -550,4 +550,62 @@ public class InitHandlerTests
         program.ShouldContain("//       if (ModuleOpenApiExtensions.IsGeneratingDocuments)\n//           options.Transport = Transport.InMemory;");
         program.ShouldContain("//   if (!ModuleOpenApiExtensions.IsGeneratingDocuments)\n//       await app.UseModulusMessagingMigrationsAsync();");
     }
+
+    [Theory]
+    [InlineData("ok", "OK", 2)]
+    [InlineData("skip", "Skipped (--no-restore)", 0)]
+    [InlineData("missing", "Skipped (npm not found)", 0)]
+    [InlineData("install", "Failed (npm install, exit code 2)", 1)]
+    [InlineData("start", "Failed (npm install, could not start)", 1)]
+    [InlineData("codegen", "Failed (npm run codegen, exit code 2)", 2)]
+    public async Task FrontendRunsBetweenRestoreAndGit(string scenario, string status, int calls)
+    {
+        if (scenario == "missing")
+            _proc.Missing.Add("npm");
+        if (scenario == "start")
+            _proc.FailToStart = "npm";
+        if (scenario is "install" or "codegen")
+            _proc.ExitCodeOverrides[scenario == "install" ? "npm install" : "npm run codegen"] = 2;
+
+        var root = _fs.GetCurrentDirectory();
+        (await CreateHandler().ExecuteAsync("Shop", root, false, "inmemory", false,
+            noRestore: scenario == "skip", includeWeb: true)).ShouldBe(0);
+        var commands = _proc.Invocations.Select(i => i.Command + " " + string.Join(' ', i.Arguments)).ToList();
+        var expected = new List<string>();
+        if (scenario != "skip")
+            expected.Add("dotnet restore");
+        expected.AddRange(new[] { "npm install", "npm run codegen" }.Take(calls));
+        expected.Add("git init");
+        commands.Take(expected.Count).ShouldBe(expected);
+        foreach (var call in _proc.Invocations.Where(i => i.Command == "npm"))
+            call.WorkingDirectory.ShouldBe(Path.Combine(root, "Shop", "web"));
+        _console.Lines.ShouldContain("  Web: Yes");
+        _console.Lines.ShouldContain("  Frontend: " + status);
+        if (scenario is not ("skip" or "ok"))
+            _console.ErrorLines.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WebPreviewListsAllFilesWithoutLookingForNpm(bool skip)
+    {
+        var root = _fs.GetCurrentDirectory();
+        await CreateHandler().ExecuteAsync("Shop", root, false, "inmemory", true,
+            dryRun: true, noRestore: skip, includeWeb: true);
+        _proc.Lookups.ShouldBeEmpty();
+        _proc.Invocations.ShouldBeEmpty();
+        _fs.AllFiles.ShouldBeEmpty();
+        var web = Path.Combine(root, "Shop", "web");
+        foreach (var file in new Modulus.Templates.TemplateEngine().GenerateWeb("Shop"))
+            _console.Lines.ShouldContain(line => line.StartsWith("  create  ") &&
+                line.Replace('\\', '/').EndsWith(file.RelativePath));
+        if (skip)
+            _console.Lines.ShouldContain("  skip    npm install / npm run codegen  (--no-restore)");
+        else
+        {
+            _console.Lines.ShouldContain($"  run     npm install  (in {web})");
+            _console.Lines.ShouldContain($"  run     npm run codegen  (in {web})");
+        }
+    }
 }

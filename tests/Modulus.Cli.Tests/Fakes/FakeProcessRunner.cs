@@ -8,6 +8,16 @@ public sealed class FakeProcessRunner : IProcessRunner
 
     public IReadOnlyList<Invocation> Invocations => _invocations;
 
+    public HashSet<string> Missing { get; } = [];
+    public string? FailToStart { get; set; }
+    public List<string> Lookups { get; } = [];
+
+    public string? FindOnPath(string command)
+    {
+        Lookups.Add(command);
+        return Missing.Contains(command) ? null : command;
+    }
+
     public int ExitCodeToReturn { get; set; }
 
     /// <summary>
@@ -25,6 +35,9 @@ public sealed class FakeProcessRunner : IProcessRunner
         CancellationToken cancellationToken = default)
     {
         _invocations.Add(new Invocation(command, [.. arguments], workingDirectory));
+
+        if (command == FailToStart)
+            throw new System.ComponentModel.Win32Exception();
 
         var key = string.Join(' ', new[] { command }.Concat(arguments));
         return Task.FromResult(ExitCodeOverrides.TryGetValue(key, out var exitCode) ? exitCode : ExitCodeToReturn);
