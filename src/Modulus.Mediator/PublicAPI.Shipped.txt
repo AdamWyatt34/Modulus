@@ -14,10 +14,21 @@ Modulus.Mediator.Behaviors.UnhandledExceptionBehavior<TRequest, TResponse>.Unhan
 Modulus.Mediator.Behaviors.UnitOfWorkBehavior<TRequest, TResponse>
 Modulus.Mediator.Behaviors.UnitOfWorkBehavior<TRequest, TResponse>.Handle(TRequest request, Modulus.Mediator.Abstractions.RequestHandlerDelegate<TResponse!>! next, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse!>!
 Modulus.Mediator.Behaviors.UnitOfWorkBehavior<TRequest, TResponse>.UnitOfWorkBehavior(System.IServiceProvider! serviceProvider) -> void
+Modulus.Mediator.Behaviors.UnitOfWorkKeys
 Modulus.Mediator.Behaviors.ValidationBehavior<TRequest, TResponse>
 Modulus.Mediator.Behaviors.ValidationBehavior<TRequest, TResponse>.Handle(TRequest request, Modulus.Mediator.Abstractions.RequestHandlerDelegate<TResponse!>! next, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<TResponse!>!
 Modulus.Mediator.Behaviors.ValidationBehavior<TRequest, TResponse>.ValidationBehavior(System.Collections.Generic.IEnumerable<FluentValidation.IValidator<TRequest>!>! validators) -> void
+Modulus.Mediator.MediatorOptions
+Modulus.Mediator.MediatorOptions.MediatorOptions() -> void
+Modulus.Mediator.MediatorOptions.PublishStrategy.get -> Modulus.Mediator.PublishStrategy
+Modulus.Mediator.MediatorOptions.PublishStrategy.set -> void
+Modulus.Mediator.PublishStrategy
+Modulus.Mediator.PublishStrategy.Parallel = 1 -> Modulus.Mediator.PublishStrategy
+Modulus.Mediator.PublishStrategy.Sequential = 0 -> Modulus.Mediator.PublishStrategy
+Modulus.Mediator.PublishStrategy.StopOnFirstFailure = 2 -> Modulus.Mediator.PublishStrategy
 Modulus.Mediator.ServiceCollectionExtensions
 const Modulus.Mediator.Behaviors.TracingBehavior<TRequest, TResponse>.ActivitySourceName = "Modulus.Mediator" -> string!
-static Modulus.Mediator.ServiceCollectionExtensions.AddModulusMediator(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Modulus.Mediator.Behaviors.UnitOfWorkKeys.For(System.Reflection.Assembly! assembly) -> string!
+static Modulus.Mediator.ServiceCollectionExtensions.AddModuleUnitOfWork<TUnitOfWork>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, params System.Reflection.Assembly![]! commandAssemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Modulus.Mediator.ServiceCollectionExtensions.AddModulusMediator(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<Modulus.Mediator.MediatorOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static Modulus.Mediator.ServiceCollectionExtensions.AddPipelineBehavior(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Type! behaviorType) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
