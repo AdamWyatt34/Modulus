@@ -102,13 +102,13 @@ public class TestMessageTransportTests
                 return Task.FromResult(MessageDispatchResult.Acknowledge);
             });
 
-        var sent = Envelope() with { ScheduledEnqueueTimeUtc = DateTimeOffset.UtcNow.AddMilliseconds(300) };
+        var enqueueAt = DateTimeOffset.UtcNow.AddMilliseconds(300);
+        var sent = Envelope() with { ScheduledEnqueueTimeUtc = enqueueAt };
         await transport.PublishAsync(sent);
 
-        await Task.Delay(100);
-        received.ShouldBeEmpty();
-
         await TestWait.WaitForConditionAsync(() => received.Count == 1);
+        // An event that ignored the schedule is seen within one poll. The slack covers timer resolution.
+        DateTimeOffset.UtcNow.ShouldBeGreaterThanOrEqualTo(enqueueAt.AddMilliseconds(-50));
         received.TryDequeue(out var delivered).ShouldBeTrue();
         delivered!.MessageId.ShouldBe(sent.MessageId);
         delivered.ScheduledEnqueueTimeUtc.ShouldBeNull();

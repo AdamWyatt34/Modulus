@@ -104,14 +104,14 @@ public class AddModulusTestTransportTests
         using var scope = harness.Provider.CreateScope();
         var messageBus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
 
+        var enqueueAt = DateTimeOffset.UtcNow.AddMilliseconds(300);
         await messageBus.PublishScheduled(
             new TestOrderPlacedEvent { OrderId = 9, CustomerName = "Later" },
-            DateTimeOffset.UtcNow.AddMilliseconds(300));
-
-        await Task.Delay(100);
-        handler.HandledEvents.ShouldBeEmpty();
+            enqueueAt);
 
         await TestWait.WaitForConditionAsync(() => handler.HandledEvents.Count == 1);
+        // An event that ignored the schedule is seen within one poll. The slack covers timer resolution.
+        DateTimeOffset.UtcNow.ShouldBeGreaterThanOrEqualTo(enqueueAt.AddMilliseconds(-50));
     }
 
     [Fact]
