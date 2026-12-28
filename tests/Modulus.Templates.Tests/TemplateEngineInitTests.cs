@@ -99,7 +99,7 @@ public class TemplateEngineInitTests
         var outputs = engine.GenerateInit(CreateOptions());
 
         var packages = outputs.Single(o => o.RelativePath == "Directory.Packages.props");
-        packages.Content.ShouldContain("<PackageVersion Include=\"Microsoft.OpenApi\" Version=\"2.9.0\" />");
+        packages.Content.ShouldContain("<PackageVersion Include=\"Microsoft.OpenApi\" Version=\"2.13.1\" />");
 
         // The pin binds by promoting the transitive to a direct reference in the host —
         // NOT via CentralPackageTransitivePinningEnabled, which turns any transitive above a
@@ -367,7 +367,7 @@ public class TemplateEngineInitTests
     {
         var outputs = new TemplateEngine().GenerateInit(CreateOptions());
         var packages = outputs.Single(o => o.RelativePath == "Directory.Packages.props");
-        packages.Content.ShouldContain("<PackageVersion Include=\"Microsoft.Extensions.ApiDescription.Server\" Version=\"10.0.4\" />");
+        packages.Content.ShouldContain("<PackageVersion Include=\"Microsoft.Extensions.ApiDescription.Server\" Version=\"10.0.16\" />");
         var host = outputs.Single(o => o.RelativePath == "src/EShop.WebApi/EShop.WebApi.csproj").Content.ReplaceLineEndings("\n");
         host.ShouldContain("<PackageReference Include=\"Microsoft.Extensions.ApiDescription.Server\">\n      <PrivateAssets>all</PrivateAssets>");
         host.ShouldContain("<OpenApiDocumentsDirectory>$(MSBuildProjectDirectory)/../../openapi</OpenApiDocumentsDirectory>");

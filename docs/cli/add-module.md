@@ -100,7 +100,7 @@ If `Directory.Packages.props` contains neither a version for `System.Security.Cr
 In an `ItemGroup` in `Directory.Packages.props`, add
 
 ```xml
-<PackageVersion Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
+<PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
 ```
 
 In an `ItemGroup` in the module's infrastructure project (for example, `Catalog.Infrastructure.csproj`), add
