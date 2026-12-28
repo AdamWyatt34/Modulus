@@ -5,17 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [4.2.0] - 2026-12-28
 
-### Changed
+Coordinated release of all ten packages at 4.2.0. Fixes a false `modulus doctor` warning and raises the minimum dependency versions. The libraries have no API or behavior changes.
 
-- Minimum dependency versions: `Microsoft.Extensions.*` 10.0.16, Entity Framework Core 10.0.16 on `net10.0` and 8.0.34 on `net8.0`, RabbitMQ.Client 7.3.1 and Azure.Core 1.65.1. Consumers using central package management should raise their own pins to match.
-- New solutions and `samples/SampleApp` use the same versions, along with ASP.NET Core packages 10.0.16. When raising Entity Framework Core or `Microsoft.AspNetCore.OpenApi` to 10.0.16 in an existing solution, also raise `System.Security.Cryptography.Pkcs` to 10.0.16 and `Microsoft.OpenApi` to 2.13.1. Restore fails with NU1605 otherwise.
-- CI also runs the unit tests on the .NET 11 runtime. .NET 11 projects use the `net10.0` build of each package.
+**Action required for existing solutions**: `modulus upgrade` moves only the `ModulusKit.*` versions, and restore then fails with NU1605. In `Directory.Packages.props`, also set these packages to 10.0.16:
+
+- every `Microsoft.EntityFrameworkCore` package (8.0.34 for projects that target `net8.0`)
+- `Microsoft.Extensions.DependencyInjection`, `Microsoft.Extensions.Hosting` and `Microsoft.Extensions.Logging`, each with its `.Abstractions` package
+- `System.Security.Cryptography.Pkcs`, if the file lists it
 
 ### Fixed
 
-- `modulus doctor` no longer warns about the unit of work in new solutions with two or more modules. It matched a comment in the generated module class.
+- `modulus doctor` no longer warns about the unit of work in new solutions with two or more modules, which also made `modulus doctor --strict` fail. It matched a comment in the generated module class.
+
+### Changed
+
+- Minimum dependency versions: `Microsoft.Extensions.*` 10.0.16, Entity Framework Core 10.0.16 on `net10.0` and 8.0.34 on `net8.0`, RabbitMQ.Client 7.3.1 and Azure.Core 1.65.1.
+- New solutions and `samples/SampleApp` use the same versions, along with ASP.NET Core packages 10.0.16. If you raise `Microsoft.AspNetCore.OpenApi` to 10.0.16 in an existing solution, raise `Microsoft.OpenApi` to 2.13.1 with it.
+- CI also runs the unit tests on the .NET 11 runtime. .NET 11 projects use the `net10.0` build of each package.
 
 ## [4.1.0] - 2026-12-27
 
@@ -233,6 +241,7 @@ Coordinated release of all nine packages at 2.0.0 — the scaffolded `Directory.
   - Entity Framework Core outbox implementation (`EfOutboxStore`)
   - Automatic handler discovery and consumer adapter registration
 
+[4.2.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.1.0...messaging-v4.2.0
 [4.1.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.0.0...messaging-v4.1.0
 [4.0.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v3.1.0...messaging-v4.0.0
 [3.1.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v3.0.0...messaging-v3.1.0
