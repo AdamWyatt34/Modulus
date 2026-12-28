@@ -61,4 +61,14 @@ public class ProcessRunnerTests
         // --info is a known option that returns 0
         exitCode.ShouldBe(0);
     }
+
+    [Fact]
+    public void FindOnPathReturnsAnExistingAbsolutePathOrNull()
+    {
+        var runner = new ProcessRunner();
+        var dotnet = runner.FindOnPath("dotnet");
+        Path.IsPathFullyQualified(dotnet!).ShouldBeTrue();
+        File.Exists(dotnet).ShouldBeTrue();
+        runner.FindOnPath(Guid.NewGuid().ToString()).ShouldBeNull();
+    }
 }

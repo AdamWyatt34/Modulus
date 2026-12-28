@@ -49,12 +49,26 @@ public sealed class AddModuleHandler(
             return 1;
         }
 
-        var engine = new TemplateEngine();
-        var outputs = engine.GenerateModule(new ModuleOptions
+        var lower = moduleName.ToLowerInvariant();
+        var web = fileSystem.FileExists(Path.Combine(solutionRoot, "web", "kubb.config.ts"));
+        if (web)
         {
-            ModuleName = moduleName,
-            SolutionName = solutionName,
-        });
+            foreach (var folder in new[] { "modules", "routes" })
+            {
+                var path = PathGuard.EnsureContained(solutionRoot, $"web/src/{folder}/{lower}");
+                if (fileSystem.DirectoryExists(path))
+                {
+                    console.WriteError($"Frontend directory '{path}' already exists. Move or rename it before adding '{moduleName}'.");
+                    return 1;
+                }
+            }
+        }
+
+        var hasDocuments = fileSystem.FileExists(Path.Combine(solutionRoot, "src", "BuildingBlocks.Infrastructure",
+            "OpenApi", "ModuleOpenApiExtensions.cs"));
+        var engine = new TemplateEngine();
+        var options = new ModuleOptions { ModuleName = moduleName, SolutionName = solutionName };
+        var outputs = engine.GenerateModule(options);
 
         var filtered = new List<TemplateOutput>(outputs);
 
@@ -92,8 +106,7 @@ public sealed class AddModuleHandler(
                 }
             }
         }
-        else if (!fileSystem.FileExists(Path.Combine(solutionRoot, "src", "BuildingBlocks.Infrastructure",
-                     "OpenApi", "ModuleOpenApiExtensions.cs")))
+        else if (!hasDocuments)
         {
             // Hosts without per-module documents publish only the default document, which omits endpoints that name a group.
             var group = $".WithGroupName(\"{moduleName.ToLowerInvariant()}\")";
@@ -106,7 +119,8 @@ public sealed class AddModuleHandler(
                     filtered[i] = output with { Content = output.Content.Replace(group, "") };
             }
 
-            console.WriteLine($"Note: src/BuildingBlocks.Infrastructure/OpenApi/ModuleOpenApiExtensions.cs was not found, so '{moduleName}' is generated for a host with a single OpenAPI document.");
+            console.WriteLine($"Note: src/BuildingBlocks.Infrastructure/OpenApi/ModuleOpenApiExtensions.cs was not found, so '{moduleName}' is generated for a host with a single OpenAPI document." +
+                (web ? " No frontend files were created because the module has no contract of its own." : ""));
         }
 
         if (MissingPkcsVersion(Path.Combine(solutionRoot, "Directory.Packages.props")))
@@ -124,6 +138,28 @@ public sealed class AddModuleHandler(
         var plannedFiles = filtered
             .Select(output => (Output: output, FullPath: PathGuard.EnsureContained(solutionRoot, Path.Combine(moduleRoot, output.RelativePath))))
             .ToList();
+
+        string[] nextSteps = [];
+        if (web && (noEndpoints || hasDocuments))
+        {
+            var reason = FrontendSkipReason(moduleName, lower, noEndpoints);
+            if (reason is null)
+            {
+                foreach (var output in engine.GenerateModuleWeb(options))
+                    plannedFiles.Add((output, PathGuard.EnsureContained(solutionRoot, "web/" + output.RelativePath)));
+
+                nextSteps =
+                [
+                    $"dotnet build          writes openapi/{solutionName}.WebApi_{lower}.json",
+                    "npm run codegen       in web/: generates the client and the route tree",
+                    $"Add a link to /{lower} in web/src/routes/__root.tsx",
+                ];
+            }
+            else
+            {
+                console.WriteLine($"Note: No frontend files for '{moduleName}' because {reason}.");
+            }
+        }
 
         if (dryRun)
         {
@@ -149,6 +185,9 @@ public sealed class AddModuleHandler(
             console.WriteLine(!noRestore
                 ? $"  run     dotnet restore  (in {solutionRoot})"
                 : "  skip    dotnet restore  (--no-restore)");
+
+            foreach (var step in nextSteps)
+                console.WriteLine($"  next    {step}");
 
             console.WriteLine("Re-run without --dry-run to apply.");
             return 0;
@@ -206,7 +245,34 @@ public sealed class AddModuleHandler(
             console.WriteLine($"  Host wiring: added ProjectReference {solutionName}.WebApi -> {moduleName}.Infrastructure (required for module discovery)");
         }
 
+        if (nextSteps.Length > 0)
+        {
+            console.WriteLine("Next steps for the frontend:");
+            for (var i = 0; i < nextSteps.Length; i++)
+                console.WriteLine($"  {i + 1}. {nextSteps[i]}");
+        }
+
         return 0;
+    }
+
+    private static string? FrontendSkipReason(string name, string lower, bool noEndpoints)
+    {
+        if (noEndpoints)
+            return "--no-endpoints leaves the module without a client";
+        if (name.Any(c => !char.IsAsciiLetterOrDigit(c)) ||
+            System.Text.RegularExpressions.Regex.IsMatch(name, "[0-9][a-z]"))
+            return "the generated client requires ASCII letters and digits with no lowercase letter after a digit";
+        if (name.StartsWith("System", StringComparison.Ordinal) || name.StartsWith("Microsoft", StringComparison.Ordinal))
+            return "module discovery skips assemblies starting with System or Microsoft";
+
+        return lower switch
+        {
+            "api" => "the API uses that route prefix",
+            "healthz" or "readyz" => "the host uses that route for health checks",
+            "bin" or "obj" => "Git ignores folders with that name",
+            "v1" => "the default OpenAPI document has no module suffix",
+            _ => null,
+        };
     }
 
     /// <summary>

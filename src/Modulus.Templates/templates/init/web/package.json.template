@@ -1,0 +1,46 @@
+{
+  "name": "{{SolutionNameLower}}-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "sideEffects": [
+    "*.css",
+    "./src/main.tsx"
+  ],
+  "engines": {
+    "node": "^22.22.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "codegen": "kubb generate --no-lockfile --silent && npm run routes",
+    "codegen:check": "kubb generate --no-lockfile --check",
+    "routes": "tsr generate",
+    "typecheck": "tsc --noEmit",
+    "arch": "depcruise src",
+    "test": "vitest run",
+    "build": "npm run typecheck && vite build",
+    "verify": "npm run codegen:check && npm run typecheck && npm run arch && npm test && vite build"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-router": "^1.171.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@kubb/plugin-fetch": "6.8.4",
+    "@kubb/plugin-react-query": "5.14.10",
+    "@kubb/plugin-ts": "6.0.12",
+    "@tanstack/router-cli": "^1.168.2",
+    "@tanstack/router-plugin": "^1.170.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "dependency-cruiser": "^18.9.1",
+    "kubb": "5.40.0",
+    "typescript": "7.1.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

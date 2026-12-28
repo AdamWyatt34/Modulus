@@ -7,13 +7,15 @@ dotnet build Modulus.slnx
 dotnet test Modulus.slnx --filter "Category!=E2E"
 ```
 
+The E2E tests require npm and Node.js 22.22 or later in the 22 line, 24, or 26 and later. Run the feed script and tests in the same PowerShell session.
+
 To run the end-to-end CLI integration tests (slow — they scaffold solutions, run `dotnet build`, and the run-grade test additionally boots the scaffolded WebApi, asserts its HTTP endpoints, runs `doctor --strict`, and executes the scaffolded test suite):
 
 ```powershell
 # Pack HEAD into a local feed first, otherwise the scaffold pins the CLI's unpublished
 # MinVer version and restore fails at an untagged HEAD. The script sets
 # MODULUS_E2E_FEED and MODULUS_E2E_PACKAGE_VERSION for the current session.
-pwsh scripts/New-E2EFeed.ps1
+pwsh -NoExit scripts/New-E2EFeed.ps1
 dotnet test Modulus.slnx --filter "Category=E2E"
 ```
 
@@ -79,4 +81,8 @@ See the existing `Modulus.Analyzers` project — each rule follows the `MOD00x` 
 
 ## Adding a template
 
-Templates live under `src/Modulus.Templates/templates/` and are embedded into the assembly. Add the new file under either `init/` or `module/`, then register it in `ResourceManifest.cs`. Test the scaffolding via `tests/Modulus.Cli.Tests/Handlers/InitHandlerTests.cs` or `AddModuleHandlerTests.cs`.
+Templates live under `src/Modulus.Templates/templates/` and are embedded into the assembly. Add the new file under `init/`, `module/` or `module-web/` (frontend files for each module), then register it in `ResourceManifest.cs`. Test the scaffolding via `tests/Modulus.Cli.Tests/Handlers/InitHandlerTests.cs` or `AddModuleHandlerTests.cs`.
+
+To refresh the frontend, scaffold it from this checkout with `dotnet run --project src/Modulus.Cli -- init Shop --web --no-restore --output <folder outside the repo>`. An installed `modulus` would copy its own older templates back. Change `web/package.json`, then run `npm install`, `npm run codegen` and `npm run verify` in `web/` before adding modules. Copy the manifest, lockfile and `src/routeTree.gen.ts` back to their `.template` paths under `templates/init/web/`. Restore `{{SolutionNameLower}}-web` in the manifest and both lockfile name fields. Keep the files at LF. Then run the E2E tests: without modules, `npm run codegen` does not run Kubb.
+
+Read the supported Node range from `packages[""].engines.node` in the lockfile. Check the dependency entries' `engines.node` ranges before changing it and keep the manifest and documentation in sync. The Node version that scaffolds use is in `WebWiring.cs` (workflow and Dockerfile), `docs/cli/init.md` and `docs/frontend/index.md`. Raise it together with `node-version` in `.github/workflows/ci.yml`.

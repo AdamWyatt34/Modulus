@@ -27,7 +27,8 @@ public sealed class InitHandler(
         bool dryRun = false,
         bool noRestore = false,
         string? ci = null,
-        bool includeDockerfile = false)
+        bool includeDockerfile = false,
+        bool includeWeb = false)
     {
         if (!CSharpIdentifierValidator.IsValid(solutionName))
         {
@@ -62,6 +63,7 @@ public sealed class InitHandler(
             Transport = transport,
             Ci = ci,
             IncludeDockerfile = includeDockerfile,
+            IncludeWeb = includeWeb,
         };
 
         // Default from the CLI's own MinVer-stamped version, not InitOptions' fallback:
@@ -77,6 +79,7 @@ public sealed class InitHandler(
 
         var outputs = engine.GenerateInit(initOptions);
 
+        var webDirectory = Path.Combine(solutionRoot, "web");
         if (dryRun)
         {
             console.WriteLine($"Dry run — no files were written and no processes were run. Solution '{solutionName}' would be created at {solutionRoot}:");
@@ -90,6 +93,14 @@ public sealed class InitHandler(
             console.WriteLine(!noRestore
                 ? $"  run     dotnet restore  (in {solutionRoot})"
                 : "  skip    dotnet restore  (--no-restore)");
+
+            if (includeWeb)
+            {
+                if (noRestore)
+                    console.WriteLine("  skip    npm install / npm run codegen  (--no-restore)");
+                else
+                    PreviewFrontend(console, webDirectory);
+            }
 
             if (!noGit)
             {
@@ -141,6 +152,9 @@ public sealed class InitHandler(
             }
         }
 
+        var frontend = includeWeb
+            ? await InstallFrontendAsync(processRunner, console, webDirectory, noRestore)
+            : null;
         var gitStatus = "Skipped";
 
         if (!noGit)
@@ -181,9 +195,58 @@ public sealed class InitHandler(
         console.WriteLine($"  CI: {(ci is null ? "None" : ci)}");
         console.WriteLine($"  Dockerfile: {(includeDockerfile ? "Yes" : "No")}");
         console.WriteLine($"  Restore: {restoreStatus}");
+        if (includeWeb)
+        {
+            console.WriteLine("  Web: Yes");
+            console.WriteLine($"  Frontend: {frontend}");
+        }
         console.WriteLine($"  Git: {gitStatus}");
 
         return 0;
+    }
+
+    internal static void PreviewFrontend(IConsoleOutput console, string webDirectory)
+    {
+        console.WriteLine($"  run     npm install  (in {webDirectory})");
+        console.WriteLine($"  run     npm run codegen  (in {webDirectory})");
+    }
+
+    internal static async Task<string> InstallFrontendAsync(
+        IProcessRunner processRunner, IConsoleOutput console, string webDirectory, bool noRestore)
+    {
+        if (noRestore)
+            return "Skipped (--no-restore)";
+
+        var npm = processRunner.FindOnPath("npm");
+        if (npm is null)
+        {
+            console.WriteError("Warning: npm not found. Run 'npm install' and 'npm run codegen' in web/.");
+            return "Skipped (npm not found)";
+        }
+
+        foreach (var arguments in new string[][] { ["install"], ["run", "codegen"] })
+        {
+            var command = "npm " + string.Join(' ', arguments);
+            console.WriteLine($"Running {command} in {webDirectory}...");
+            int exit;
+            try
+            {
+                exit = await processRunner.RunAsync(npm, arguments, webDirectory);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+            {
+                console.WriteError($"Warning: could not start {command}: {ex.Message}");
+                return $"Failed ({command}, could not start)";
+            }
+
+            if (exit != 0)
+            {
+                console.WriteError($"Warning: {command} failed with exit code {exit}. Run it manually in web/.");
+                return $"Failed ({command}, exit code {exit})";
+            }
+        }
+
+        return "OK";
     }
 
     internal static string? ResolveCliVersion()

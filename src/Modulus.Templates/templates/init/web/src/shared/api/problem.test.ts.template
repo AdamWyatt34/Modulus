@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { toProblem } from './problem';
+
+function responseError(status: number, data: unknown) {
+  return Object.assign(new Error('failed'), { name: 'ResponseError', status, data });
+}
+
+describe('toProblem', () => {
+  it('maps FluentValidation property names to contract field names', () => {
+    const problem = toProblem(
+      responseError(400, { title: 'Validation Error', errors: { CustomerName: ['Required.'], 'Address.City': ['Too long.'] } }),
+    );
+
+    expect(problem.fieldErrors).toEqual({ customerName: ['Required.'], 'address.city': ['Too long.'] });
+  });
+
+  it('keeps the detail the handler returned', () => {
+    const problem = toProblem(responseError(409, { title: 'Conflict', detail: 'Order is Shipped.' }));
+
+    expect(problem).toMatchObject({ status: 409, detail: 'Order is Shipped.' });
+  });
+
+  it('treats a network failure as a 500', () => {
+    expect(toProblem(new TypeError('fetch failed')).status).toBe(500);
+  });
+});

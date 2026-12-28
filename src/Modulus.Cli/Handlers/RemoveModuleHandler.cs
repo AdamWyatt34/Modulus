@@ -88,6 +88,13 @@ public sealed class RemoveModuleHandler(
         var document = Path.Combine(solutionRoot, "openapi", $"{solutionName}.WebApi_{moduleName.ToLowerInvariant()}.json");
         var hasDocument = fileSystem.FileExists(document);
 
+        var lower = moduleName.ToLowerInvariant();
+        string[] frontend = fileSystem.FileExists(Path.Combine(solutionRoot, "web", "kubb.config.ts"))
+            ? new[] { "modules", "routes" }
+                .Select(folder => PathGuard.EnsureContained(solutionRoot, $"web/src/{folder}/{lower}"))
+                .Where(fileSystem.DirectoryExists).ToArray()
+            : [];
+
         if (!confirm)
         {
             console.WriteLine($"Dry run — pass --confirm to apply.");
@@ -101,6 +108,8 @@ public sealed class RemoveModuleHandler(
             if (hasDocument)
                 console.WriteLine($"  Delete file: {document}");
 
+            foreach (var directory in frontend)
+                console.WriteLine($"  Delete directory: {directory}");
             console.WriteLine($"  Delete directory: {moduleDir}");
 
             if (hostReferencesModule)
@@ -149,6 +158,8 @@ public sealed class RemoveModuleHandler(
         if (hasDocument)
             fileSystem.DeleteFile(document);
 
+        foreach (var directory in frontend)
+            fileSystem.DeleteDirectory(directory, recursive: true);
         fileSystem.DeleteDirectory(moduleDir, recursive: true);
 
         console.WriteSuccess($"Module '{moduleName}' removed successfully.");
@@ -160,6 +171,11 @@ public sealed class RemoveModuleHandler(
         }
 
         console.WriteLine($"  Deleted: {moduleDir}");
+        if (frontend.Length > 0)
+        {
+            console.WriteLine("Run npm run codegen in web/.");
+            console.WriteLine($"Remove the /{lower} link from web/src/routes/__root.tsx and any other import of '@/modules/{lower}'.");
+        }
 
         return 0;
     }

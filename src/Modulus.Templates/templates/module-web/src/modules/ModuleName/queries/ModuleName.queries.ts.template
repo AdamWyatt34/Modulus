@@ -1,0 +1,5 @@
+import { get{{ModuleName}}SampleQueryOptions } from '../api/hooks/useGet{{ModuleName}}Sample';
+
+export const {{ModuleNameCamel}}Queries = {
+  sample: get{{ModuleName}}SampleQueryOptions,
+};

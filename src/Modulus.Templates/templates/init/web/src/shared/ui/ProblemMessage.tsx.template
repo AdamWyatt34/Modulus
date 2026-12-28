@@ -1,0 +1,11 @@
+import { toProblem } from '@/shared/api/problem';
+
+export function ProblemMessage({ error }: { error: unknown }) {
+  const problem = toProblem(error);
+
+  return (
+    <p role="alert" className="problem">
+      <strong>{problem.title}</strong> {problem.detail}
+    </p>
+  );
+}

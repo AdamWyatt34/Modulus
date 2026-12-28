@@ -529,4 +529,34 @@ public class RemoveModuleHandlerTests
         ProjectReferenceEditor.HasReferenceTo(host, "BackOrders.Infrastructure.csproj").ShouldBeTrue();
         ProjectReferenceEditor.HasReferenceTo(host, "Back_Orders.Infrastructure.csproj").ShouldBeTrue();
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task OnlyKubbSolutionsRemoveFrontendBeforeBackend(bool web, bool confirm)
+    {
+        SeedModulusSolution();
+        _fs.SeedDirectory(ModuleRoot);
+        const string root = @"C:\work\EShop\web";
+        if (web)
+            _fs.SeedFile(root + @"\kubb.config.ts", "");
+        _fs.SeedFile(root + @"\src\routes\__root.tsx", "custom");
+        string[] paths = [root + @"\src\modules\catalog", root + @"\src\routes\catalog"];
+        foreach (var path in paths)
+            _fs.SeedFile(path + @"\index.ts", "");
+        (await CreateHandler().ExecuteAsync("Catalog", null, confirm, false)).ShouldBe(0);
+        foreach (var path in paths)
+        {
+            _fs.DirectoryExists(path).ShouldBe(!(web && confirm));
+            _console.Lines.Any(line => line.StartsWith("  Delete directory:") &&
+                line.Replace('/', '\\').EndsWith(path)).ShouldBe(web && !confirm);
+        }
+        if (web && confirm)
+            _fs.Deletions.ShouldBe(new[] { paths[0], paths[1], ModuleRoot });
+        foreach (var marker in new[] { "npm run codegen", "__root.tsx", "@/modules/catalog" })
+            _console.Lines.Any(line => line.Contains(marker)).ShouldBe(web && confirm);
+        _fs.ReadAllText(root + @"\src\routes\__root.tsx").ShouldBe("custom");
+    }
 }

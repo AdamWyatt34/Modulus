@@ -1,0 +1,26 @@
+import { readdirSync } from 'node:fs';
+import { pluginFetch } from '@kubb/plugin-fetch';
+import { pluginReactQuery } from '@kubb/plugin-react-query';
+import { pluginTs } from '@kubb/plugin-ts';
+import { defineConfig } from 'kubb/config';
+
+// `dotnet build` writes one contract per backend module: openapi/<Solution>.WebApi_<module>.json
+const contracts = '../openapi';
+const modules = readdirSync(contracts).flatMap((file) => {
+  const name = file.match(/\.WebApi_(.+)\.json$/)?.[1];
+  return name ? [{ name, file }] : [];
+});
+
+if (modules.length === 0) {
+  console.log('No contracts in openapi/ yet. Run `modulus add-module`, then `dotnet build`.');
+  process.exit(0);
+}
+
+export default defineConfig(
+  modules.map(({ name, file }) => ({
+    name,
+    input: `${contracts}/${file}`,
+    output: { path: `./src/modules/${name}/api`, clean: true },
+    plugins: [pluginTs(), pluginFetch(), pluginReactQuery()],
+  })),
+);

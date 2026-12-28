@@ -166,7 +166,7 @@ jobs:
     needs: build
     # Run-grade E2E boots scaffolded hosts; a wedged Kestrel start must fail the job,
     # not burn the 6-hour default.
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -203,11 +203,31 @@ jobs:
       - name: Pack HEAD packages for E2E feed
         run: dotnet pack --configuration Release /p:MinVerVersionOverride=99.0.0-e2e --output ./e2e-feed
 
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+
       - name: Test (E2E)
         run: dotnet test --no-build --configuration Release --verbosity normal --filter "Category=E2E"
         env:
           MODULUS_E2E_FEED: ${{ github.workspace }}/e2e-feed
           MODULUS_E2E_PACKAGE_VERSION: 99.0.0-e2e
+
+  web-template-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Audit frontend packages
+        run: |
+          audit=$(mktemp -d)
+          for file in package.json package-lock.json; do
+            sed 's/{{SolutionNameLower}}/shop/g' "src/Modulus.Templates/templates/init/web/$file.template" > "$audit/$file"
+          done
+          cd "$audit"
+          npm audit --audit-level=high
 
   docs-snippets:
     # Compiles the <!-- verify -->-marked C# snippets in docs/ against the current source,

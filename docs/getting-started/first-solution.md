@@ -8,6 +8,8 @@ This tutorial takes about 10 minutes to complete.
 
 ## Step 1 -- Initialize the Solution
 
+To include a [React frontend](/frontend/), add `--web` to the init command. After adding modules, run `dotnet build` and then `npm run codegen` in `web/`.
+
 Create a new solution with Aspire integration and RabbitMQ as the messaging transport:
 
 ```bash

@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [4.3.0] - 2026-12-28
+
+Coordinated release of all ten packages at 4.3.0. Adds an optional React frontend to scaffolded solutions. Solutions created without `--web` are the same as before, and the libraries have no API or behavior changes.
+
+### Added
+
+- `modulus init --web` scaffolds a React frontend with clients generated from each module's OpenAPI document. `modulus add-web` adds it to existing solutions with per-module documents. Use Node.js 22.22 or later in the 22 line, 24, or 26 and later.
+- With the frontend installed, `add-module` creates a route, screen, query and public entry point for eligible modules. `remove-module` deletes the module and route folders. Both commands print the steps for regenerating the client or route tree.
+
 ## [4.2.0] - 2026-12-28
 
 Coordinated release of all ten packages at 4.2.0. Fixes a false `modulus doctor` warning and raises the minimum dependency versions. The libraries have no API or behavior changes.
@@ -241,6 +250,7 @@ Coordinated release of all nine packages at 2.0.0 — the scaffolded `Directory.
   - Entity Framework Core outbox implementation (`EfOutboxStore`)
   - Automatic handler discovery and consumer adapter registration
 
+[4.3.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.2.0...messaging-v4.3.0
 [4.2.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.1.0...messaging-v4.2.0
 [4.1.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.0.0...messaging-v4.1.0
 [4.0.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v3.1.0...messaging-v4.0.0

@@ -11,7 +11,7 @@ Thank you for your interest in contributing to Modulus. This guide covers everyt
 
 ### Optional
 
-- **Node.js 20+** -- Only needed for building and previewing the documentation site. [Download](https://nodejs.org/).
+- **Node.js** with npm for the E2E tests and documentation site. For E2E use 22.22 or later in the 22 line, 24, or 26 and later. [Download](https://nodejs.org/).
 - **Docker** -- Only needed for running integration tests locally.
 
 ## Clone and Build

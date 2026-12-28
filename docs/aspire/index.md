@@ -32,6 +32,8 @@ modulus init EShop --aspire --transport rabbitmq
 If you omit the `--aspire` flag, the solution is generated without the AppHost and ServiceDefaults projects. You can add Aspire support later by creating these projects manually.
 :::
 
+With `modulus init Shop --aspire --web`, the AppHost registers Vite with `AddViteApp`, passes the WebApi address through `WithReference` and waits for it with `WaitFor`. `PublishWithContainerFiles` places the [frontend](/frontend/) in the host's `wwwroot`.
+
 ## Generated Projects
 
 The `--aspire` flag adds two projects to the solution:

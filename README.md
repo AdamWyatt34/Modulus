@@ -22,6 +22,8 @@ Modulus provides:
 
 ## Quick Start
 
+For a [React frontend](docs/frontend/index.md), run `modulus init Shop --web` or use `modulus add-web` in an existing solution with per-module OpenAPI documents.
+
 ### Install the CLI
 
 ```bash

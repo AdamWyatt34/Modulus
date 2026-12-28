@@ -620,4 +620,75 @@ public class AddModuleHandlerTests
         endpoints.ShouldContain("app.MapGroup(\"/api/catalog\");");
         _console.Lines.Count(line => line.Contains("single OpenAPI document")).ShouldBe(1);
     }
+
+    private const string Web = @"C:\work\EShop\web";
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FrontendListsOrCreatesFourFiles(bool preview)
+    {
+        SeedModulusSolution();
+        _fs.SeedFile(Web + @"\kubb.config.ts", "");
+        _fs.SeedFile(Web + @"\src\routes\__root.tsx", "custom");
+        (await CreateHandler().ExecuteAsync("Catalog2Go", null, false, preview)).ShouldBe(0);
+        _fs.ReadAllText(Web + @"\src\routes\__root.tsx").ShouldBe("custom");
+        _fs.AllFiles.Keys.Count(path => path.Contains("catalog2go")).ShouldBe(preview ? 0 : 4);
+        _console.Lines.Count(line => line.StartsWith("  create") && line.Contains("catalog2go")).ShouldBe(preview ? 4 : 0);
+        _console.Lines.Count(line => line.StartsWith("  next")).ShouldBe(preview ? 3 : 0);
+        foreach (var marker in new[] { "EShop.WebApi_catalog2go.json", "npm run codegen", "link to /catalog2go" })
+            _console.Lines.ShouldContain(line => line.Contains(marker));
+    }
+
+    [Theory]
+    [InlineData("Catalog", "--no-endpoints", true)]
+    [InlineData("Catalog", "no contract", false, false)]
+    [InlineData("_Internal", "ASCII")]
+    [InlineData("Order_Processing", "ASCII")]
+    [InlineData("Gr\u00f6\u00dfe", "ASCII")]
+    [InlineData("Web3api", "lowercase")]
+    [InlineData("Api", "API")]
+    [InlineData("Bin", "Git")]
+    [InlineData("Obj", "Git")]
+    [InlineData("Healthz", "health")]
+    [InlineData("Readyz", "health")]
+    [InlineData("V1", "suffix")]
+    [InlineData("SystemX", "discovery")]
+    [InlineData("MicrosoftX", "discovery")]
+    public async Task BackendOnlyExplainsWhy(string name, string reason, bool noEndpoints = false, bool documents = true)
+    {
+        SeedModulusSolution(documents);
+        _fs.SeedFile(Web + @"\kubb.config.ts", "");
+        (await CreateHandler().ExecuteAsync(name, null, noEndpoints)).ShouldBe(0);
+        _fs.DirectoryExists(@"C:\work\EShop\src\Modules\" + name).ShouldBeTrue();
+        _fs.DirectoryExists(Web + @"\src").ShouldBeFalse();
+        _console.Lines.ShouldContain(line => line.StartsWith("Note:") && line.Contains(reason));
+    }
+
+    [Theory]
+    [InlineData("modules", false, false)]
+    [InlineData("routes", true, false)]
+    [InlineData("routes", false, true)]
+    [InlineData("modules", true, true)]
+    public async Task ExistingFrontendFolderStopsAllWrites(string folder, bool noEndpoints, bool preview)
+    {
+        SeedModulusSolution();
+        _fs.SeedFile(Web + @"\kubb.config.ts", "");
+        _fs.SeedDirectory($@"{Web}\src\{folder}\catalog");
+        var before = _fs.AllFiles.ToArray();
+        (await CreateHandler().ExecuteAsync("Catalog", null, noEndpoints, preview)).ShouldBe(1);
+        _fs.AllFiles.ToArray().ShouldBe(before);
+        _proc.Invocations.ShouldBeEmpty();
+        _console.ErrorLines.Single().Replace('\\', '/').ShouldContain($"/{folder}/catalog");
+    }
+
+    [Fact]
+    public async Task UnrelatedWebFolderDoesNotBlockBackend()
+    {
+        SeedModulusSolution();
+        _fs.SeedDirectory(Web + @"\src\modules\catalog");
+        (await CreateHandler().ExecuteAsync("Catalog", null, false)).ShouldBe(0);
+        _fs.AllFiles.Keys.ShouldNotContain(path => path.StartsWith(Web));
+        _console.Lines.ShouldNotContain(line => line.Contains("frontend") || line.Contains("codegen"));
+    }
 }

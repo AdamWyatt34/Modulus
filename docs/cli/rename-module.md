@@ -36,7 +36,17 @@ Work on a clean branch so a failed attempt is one `git reset --hard` away.
 
 8. **Rename the OpenAPI document** if the module registers one. Change the arguments of `AddModuleOpenApi` and `WithGroupName` from `"orders"` to `"sales"`, including the authorization example. Delete `openapi/<Solution>.WebApi_orders.json` and commit `openapi/<Solution>.WebApi_sales.json` after the build.
 
-9. **Verify**:
+9. **Rename the frontend module** if present.
+
+   - Rename `web/src/modules/orders` and `web/src/routes/orders` to `sales` in their respective parent folders.
+   - Rename `queries/orders.queries.ts` to `queries/sales.queries.ts` and `screens/OrdersHome.tsx` to `screens/SalesHome.tsx`.
+   - Update identifiers such as `ordersQueries` and `OrdersHome` and generated hook imports such as `useGetOrdersSample` to their Sales equivalents. Leave generated files to Kubb.
+   - Change every import of `@/modules/orders` to `@/modules/sales`.
+   - Change the route path from `/orders/` to `/sales/`.
+   - Update the navigation link in `web/src/routes/__root.tsx`.
+   - Run `dotnet build` at the solution root, then `npm run codegen` and `npm run verify` in `web/`.
+
+10. **Verify**:
 
    ```powershell
    dotnet build

@@ -50,7 +50,7 @@ public sealed class TemplateEngine
 
         foreach (var (resourceName, templatePath) in ResourceManifest.Entries)
         {
-            if (!templatePath.StartsWith("init/", StringComparison.Ordinal))
+            if (!templatePath.StartsWith("init/", StringComparison.Ordinal) || IsWebFile(templatePath))
             {
                 continue;
             }
@@ -92,7 +92,67 @@ public sealed class TemplateEngine
             }
         }
 
+        if (options.IncludeWeb)
+        {
+            var name = options.SolutionName;
+            outputs.AddRange(GenerateWeb(name));
+            Apply($"src/{name}.WebApi/Program.cs", WebWiring.HostProgram);
+            if (options.IncludeAspire)
+            {
+                Apply($"aspire/{name}.AppHost/Program.cs", text => WebWiring.AppHostProgram(text, name));
+                Apply($"aspire/{name}.AppHost/{name}.AppHost.csproj", WebWiring.AppHostProject);
+                Apply("Directory.Packages.props", WebWiring.PackageVersions);
+            }
+
+            if (includeCi)
+                Apply(".github/workflows/ci.yml", WebWiring.CiWorkflow);
+            if (options.IncludeDockerfile)
+                Apply("Dockerfile", WebWiring.Dockerfile);
+        }
+
         return outputs;
+
+        void Apply(string path, Func<string, WebEdit> edit)
+        {
+            var index = outputs.FindIndex(file => file.RelativePath == path);
+            if (index < 0)
+                throw new InvalidOperationException($"Missing template for {path}.");
+
+            var result = edit(outputs[index].Content);
+            if (result.Status != WebEditStatus.Applied)
+                throw new InvalidOperationException($"{path}: {result.Reason ?? result.Status.ToString()}");
+
+            outputs[index] = new TemplateOutput(path, result.Text!);
+        }
+    }
+
+    private static bool IsWebFile(string path) =>
+        path.StartsWith("init/web/", StringComparison.Ordinal) ||
+        path == "init/src/{{SolutionName}}.WebApi/wwwroot/.gitkeep";
+
+    public IReadOnlyList<TemplateOutput> GenerateWeb(string solutionName) =>
+        RenderWeb("init/", IsWebFile, new()
+        {
+            ["{{SolutionName}}"] = solutionName,
+            ["{{SolutionNameLower}}"] = solutionName.ToLowerInvariant(),
+        });
+
+    public IReadOnlyList<TemplateOutput> GenerateModuleWeb(ModuleOptions options) =>
+        RenderWeb("module-web/", path => path.StartsWith("module-web/", StringComparison.Ordinal), new()
+        {
+            ["{{ModuleName}}"] = options.ModuleName,
+            ["{{ModuleNameLower}}"] = options.ModuleName.ToLowerInvariant(),
+            ["{{ModuleNameCamel}}"] = char.ToLowerInvariant(options.ModuleName[0]) + options.ModuleName[1..],
+        });
+
+    private static IReadOnlyList<TemplateOutput> RenderWeb(
+        string prefix, Func<string, bool> include, Dictionary<string, string> tokens)
+    {
+        return ResourceManifest.Entries.Where(entry => include(entry.Value))
+            .Select(entry => new TemplateOutput(
+                StripTemplateExtension(ReplaceTokens(entry.Value[prefix.Length..], tokens)),
+                ReplaceTokens(ReadResource(entry.Key), tokens)))
+            .ToList();
     }
 
     /// <summary>

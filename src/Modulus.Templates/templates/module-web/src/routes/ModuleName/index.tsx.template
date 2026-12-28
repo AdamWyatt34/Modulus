@@ -1,0 +1,7 @@
+import { createFileRoute } from '@tanstack/react-router';
+import { {{ModuleName}}Home, {{ModuleNameCamel}}Queries } from '@/modules/{{ModuleNameLower}}';
+
+export const Route = createFileRoute('/{{ModuleNameLower}}/')({
+  loader: ({ context: { queryClient } }) => queryClient.query({ ...{{ModuleNameCamel}}Queries.sample(), staleTime: 'static' }),
+  component: {{ModuleName}}Home,
+});

@@ -30,6 +30,7 @@ custom template engine bridge, rather than a thin wrapper around the current sca
 |---|---|
 | [`modulus init`](./init) | Create a new modular monolith solution |
 | [`modulus add-module`](./add-module) | Add a feature module to an existing solution |
+| [`modulus add-web`](./add-web) | Add a React frontend to an existing solution |
 | [`modulus list-modules`](./list-modules) | List all modules in the current solution |
 | [`modulus list-events`](./list-events) | List integration events across modules |
 | [`modulus list-consumers`](./list-consumers) | List integration event handlers across modules |

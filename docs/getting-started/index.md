@@ -21,6 +21,10 @@ dotnet --version
 The seven `ModulusKit.*` runtime library packages (Mediator, Mediator.Abstractions, Messaging, Messaging.Abstractions, Messaging.RabbitMq, Messaging.AzureServiceBus, Testing) multi-target `net8.0;net10.0`, so you can reference them from a .NET 8 project. .NET 11 projects use the `net10.0` build, and CI runs the unit tests on the .NET 11 runtime. The CLI tool and its scaffolded solution templates remain .NET 10-only.
 :::
 
+### Node.js (optional)
+
+For the [React frontend](/frontend/), install Node.js 22.22 or later in the 22 line, 24, or 26 and later with npm.
+
 ### Docker (optional)
 
 The generated solution includes integration tests powered by [Testcontainers](https://dotnet.testcontainers.org/). If you plan to run integration tests locally, you need Docker Desktop or a compatible container runtime.

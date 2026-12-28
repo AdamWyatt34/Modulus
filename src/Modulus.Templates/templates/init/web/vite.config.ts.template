@@ -1,0 +1,14 @@
+import { fileURLToPath } from 'node:url';
+import { tanstackRouter } from '@tanstack/router-plugin/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vitest/config';
+
+// Aspire injects the API address. The fallback is the port in launchSettings.json.
+const api = process.env.services__webapi__http__0 ?? 'http://localhost:5000';
+
+export default defineConfig({
+  plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react()],
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  server: { proxy: { '^/api/': api } },
+  test: { include: ['src/**/*.test.{ts,tsx}'] },
+});

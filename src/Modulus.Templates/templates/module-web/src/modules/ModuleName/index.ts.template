@@ -1,0 +1,2 @@
+export { {{ModuleNameCamel}}Queries } from './queries/{{ModuleNameLower}}.queries';
+export { {{ModuleName}}Home } from './screens/{{ModuleName}}Home';
