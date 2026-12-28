@@ -26,6 +26,7 @@ export default withMermaid(
         { text: 'Guide', link: '/getting-started/' },
         { text: 'Architecture', link: '/architecture/' },
         { text: 'CLI', link: '/cli/' },
+        { text: 'Frontend', link: '/frontend/' },
         {
           text: 'API',
           items: [
@@ -117,6 +118,15 @@ export default withMermaid(
             ]
           }
         ],
+        '/frontend/': [
+          {
+            text: 'Frontend',
+            items: [
+              { text: 'React frontend', link: '/frontend/' },
+              { text: 'Add to an existing solution', link: '/cli/add-web' },
+            ],
+          },
+        ],
         '/aspire/': [
           {
             text: 'Aspire Integration',
@@ -132,6 +142,7 @@ export default withMermaid(
               { text: 'Overview', link: '/cli/' },
               { text: 'modulus init', link: '/cli/init' },
               { text: 'modulus add-module', link: '/cli/add-module' },
+              { text: 'modulus add-web', link: '/cli/add-web' },
               { text: 'modulus list-modules', link: '/cli/list-modules' },
               { text: 'modulus list-events', link: '/cli/list-events' },
               { text: 'modulus list-consumers', link: '/cli/list-consumers' },

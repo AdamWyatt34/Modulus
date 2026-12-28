@@ -20,11 +20,12 @@ modulus init <solution-name> [options]
 |---|---|---|
 | `--output, -o <path>` | Output directory where the solution folder will be created | Current directory |
 | `--aspire` | Include .NET Aspire AppHost and ServiceDefaults projects for service discovery, telemetry, and the developer dashboard | Not included |
+| `--web` | Include a [React frontend](/frontend/) with generated API clients | Not included |
 | `--transport <transport>` | Messaging transport to configure: `inmemory`, `rabbitmq`, or `azureservicebus` | `inmemory` |
 | `--no-git` | Skip `git init` and the initial commit | Git initialized |
 | `--modulus-kit-version <version>` | Override the `ModulusKit.*` package version emitted into `Directory.Packages.props` -- useful for pinning a known-good library set when the CLI and libraries were released at different versions | CLI's own version |
 | `--dry-run` | Print every file that would be created (and whether restore/git would run) without writing anything or running any process | Disabled |
-| `--no-restore` | Skip running `dotnet restore` after scaffolding -- useful in CI or scripted setups that restore separately | Restore runs |
+| `--no-restore` | Skip `dotnet restore` and both frontend npm commands -- useful in CI or scripted setups that restore separately | Restore runs |
 | `--ci <provider>` | Scaffold a CI workflow for the given provider. Only `github` is currently supported, emitting `.github/workflows/ci.yml` (restore/build/test on `ubuntu-latest`, actions pinned by major tag, `permissions: contents: read`) | Not included |
 | `--dockerfile` | Scaffold a multi-stage `Dockerfile` (SDK build stage, ASP.NET runtime stage) and a matching `.dockerignore`, targeting the generated `{SolutionName}.WebApi` project | Not included |
 
@@ -90,9 +91,35 @@ Key files:
 - **`Directory.Packages.props`** -- Central package management so all projects share the same NuGet package versions; all `ModulusKit.*` packages are pinned to one version.
 - **BuildingBlocks projects** -- Common base types shared across all modules (entities, value objects, endpoint plumbing, module registration contracts).
 
+## React frontend (`--web`)
+
+```bash
+modulus init Shop --web --ci github --dockerfile
+```
+
+After restore and before Git initialization, the CLI runs `npm install` and `npm run codegen` in `web/`. Check the `Frontend` summary for warnings. The dry run lists each file and both commands.
+
+```text
+web/
+|-- package.json
+|-- package-lock.json
+|-- kubb.config.ts
+|-- vite.config.ts
++-- src/
+    |-- main.tsx
+    |-- routeTree.gen.ts
+    |-- routes/        home page and root layout
+    |-- shared/        error handling, formatting and UI
+    +-- modules/       created as you add modules
+```
+
+The host serves the built app from `wwwroot`. For an existing solution use [`modulus add-web`](./add-web).
+
 ## CI workflow (`--ci github`)
 
 Scaffolds `.github/workflows/ci.yml`: a single `ubuntu-latest` job that runs `dotnet restore`, `dotnet build --no-restore`, and `dotnet test --no-build` against the generated `.slnx`. Actions are pinned by major tag (`actions/checkout@v4`, `actions/setup-dotnet@v4`) and the workflow declares `permissions: contents: read`. It is a starting point, not a full pipeline -- add packaging, deployment, or additional test filters as your solution grows.
+
+With `--web`, CI also checks for changed and untracked OpenAPI documents before testing. It then sets up Node 26 and runs `npm ci` and `npm run verify` in `web/`.
 
 ## Dockerfile (`--dockerfile`)
 
@@ -101,6 +128,8 @@ Scaffolds a multi-stage `Dockerfile` (an SDK build stage that restores and publi
 ```bash
 docker build -t eshop-webapi .
 ```
+
+With `--web`, a Node 26 stage runs `npm ci` and `npm run build`. The runtime stage copies `web/dist` into `wwwroot`.
 
 ## Examples
 

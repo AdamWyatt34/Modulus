@@ -22,6 +22,12 @@ If another module holds a `ProjectReference` into the module being removed (typi
 | `--confirm` | Actually apply the removal |
 | `--force` | Proceed even when other modules reference this one |
 
+## Frontend
+
+When `web/kubb.config.ts` exists, the preview lists `Delete directory:` for each existing folder under `web/src/modules/catalog` and `web/src/routes/catalog` for Catalog. With `--confirm`, both folders and the generated client are deleted before the backend directory.
+
+Run `npm run codegen` in `web/` to refresh the route tree. Remove the link from `web/src/routes/__root.tsx` and any other import of `@/modules/catalog`. Run `npm run typecheck` to find missed imports.
+
 ## Examples
 
 ```bash

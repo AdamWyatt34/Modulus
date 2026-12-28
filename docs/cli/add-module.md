@@ -109,6 +109,16 @@ In an `ItemGroup` in the module's infrastructure project (for example, `Catalog.
 <PackageReference Include="System.Security.Cryptography.Pkcs" />
 ```
 
+## Frontend
+
+When `web/kubb.config.ts` exists, `modulus add-module Catalog` creates `web/src/modules/catalog/index.ts`, `queries/catalog.queries.ts` and `screens/CatalogHome.tsx` under that module, plus `web/src/routes/catalog/index.tsx`. A dry run lists the four `create` lines and three `next` lines.
+
+1. Run `dotnet build` to write the contract.
+2. Run `npm run codegen` in `web/` to generate the client and route tree. Until then the imports cannot typecheck.
+3. Add a link to `/catalog` in `web/src/routes/__root.tsx`.
+
+An existing module or route folder stops the command before any writes. With `--no-endpoints`, missing per-module contracts or an [ineligible name](/frontend/#names-and-endpoints), the CLI explains why it created only the backend.
+
 ## Examples
 
 **Add a module with all five layers:**
