@@ -28,7 +28,7 @@
        conditions evaluate. -->
   <PropertyGroup Condition="'$(IsPackable)' != 'false' and '$(IsTestProject)' != 'true'">
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion Condition="'$(PackAsTool)' != 'true' and '$(NoPackageBaseline)' != 'true'">4.2.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion Condition="'$(PackAsTool)' != 'true' and '$(NoPackageBaseline)' != 'true'">4.3.0</PackageValidationBaselineVersion>
   </PropertyGroup>
 
 </Project>
