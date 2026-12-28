@@ -254,7 +254,7 @@ public sealed class DoctorHandler(
             var registersPlain = fileSystem.GetFiles(infrastructureDir, "*.cs", SearchOption.AllDirectories)
                 .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
                          && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-                .Any(f => fileSystem.ReadAllText(f).Contains("AddScoped<IUnitOfWork>", StringComparison.Ordinal));
+                .Any(f => StripCommentedLines(fileSystem.ReadAllText(f)).Contains("AddScoped<IUnitOfWork>", StringComparison.Ordinal));
 
             if (registersPlain)
                 plain.Add(moduleName);
@@ -504,10 +504,10 @@ public sealed class DoctorHandler(
 
     /// <summary>
     /// Removes every line whose first non-whitespace characters are <c>//</c>. A line-oriented
-    /// heuristic rather than a full C# tokenizer — sufficient for scaffolded Program.cs files,
-    /// which either contain real, un-commented top-level statements or fully `//`-prefixed
-    /// guidance blocks (see Program.cs.template), never code hiding after an inline trailing
-    /// comment on the same line as something this check searches for.
+    /// heuristic rather than a full C# tokenizer — sufficient for scaffolded files, which
+    /// either contain real, un-commented statements or fully `//`-prefixed guidance (see
+    /// Program.cs.template and ModuleNameModule.cs.template), never code hiding after an inline
+    /// trailing comment on the same line as something these checks search for.
     /// </summary>
     private static string StripCommentedLines(string content)
     {

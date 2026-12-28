@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - New solutions and `samples/SampleApp` use the same versions, along with ASP.NET Core packages 10.0.16. When raising Entity Framework Core or `Microsoft.AspNetCore.OpenApi` to 10.0.16 in an existing solution, also raise `System.Security.Cryptography.Pkcs` to 10.0.16 and `Microsoft.OpenApi` to 2.13.1. Restore fails with NU1605 otherwise.
 - CI also runs the unit tests on the .NET 11 runtime. .NET 11 projects use the `net10.0` build of each package.
 
+### Fixed
+
+- `modulus doctor` no longer warns about the unit of work in new solutions with two or more modules. It matched a comment in the generated module class.
+
 ## [4.1.0] - 2026-12-27
 
 Coordinated release of all ten packages at 4.1.0. New solutions write one OpenAPI contract per module (see Added). Fixes scaffold, CLI and library defects, four of which silently undermined multi-module solutions (see Fixed), and raises the dependency floors below. The API change is additive; the one behavior change in the libraries is that `UnitOfWorkBehavior` now throws on several distinct plain `IUnitOfWork` registrations instead of saving only the last.
