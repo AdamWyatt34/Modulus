@@ -2,6 +2,7 @@ using System.Text.Json;
 using Modulus.Cli.Handlers;
 using Modulus.Cli.Infrastructure;
 using Modulus.Cli.Tests.Fakes;
+using Modulus.Templates;
 using Shouldly;
 using Xunit;
 
@@ -182,6 +183,24 @@ public class DoctorHandlerTests
 
         _console.Lines.ShouldNotContain(l => l.Contains("[WARN] UnitOfWork"));
     }
+
+    [Fact]
+    public async Task Doctor_passes_for_generated_modules()
+    {
+        SeedHealthySolution();
+        SeedModuleFile("Orders", GeneratedModuleFile("Orders"));
+        SeedModuleFile("Billing", GeneratedModuleFile("Billing"));
+        var handler = CreateHandler();
+
+        await handler.ExecuteAsync(Slnx, json: false, strict: true);
+
+        _console.Lines.ShouldNotContain(l => l.Contains("[WARN] UnitOfWork"));
+    }
+
+    private static string GeneratedModuleFile(string module)
+        => new TemplateEngine().GenerateModule(new ModuleOptions { ModuleName = module, SolutionName = "EShop" })
+            .Single(f => f.RelativePath.EndsWith($"{module}Module.cs", StringComparison.Ordinal))
+            .Content;
 
     [Fact]
     public async Task Doctor_allows_a_single_plain_unit_of_work()
