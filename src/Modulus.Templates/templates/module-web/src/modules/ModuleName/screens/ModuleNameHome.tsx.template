@@ -1,0 +1,13 @@
+import { useSuspenseQuery } from '@tanstack/react-query';
+import { {{ModuleNameCamel}}Queries } from '../queries/{{ModuleNameLower}}.queries';
+
+export function {{ModuleName}}Home() {
+  const { data: sample } = useSuspenseQuery({{ModuleNameCamel}}Queries.sample());
+
+  return (
+    <main>
+      <h1>{{ModuleName}}</h1>
+      <p>{sample}</p>
+    </main>
+  );
+}

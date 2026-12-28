@@ -1,0 +1,19 @@
+import { type ComponentProps, useId } from 'react';
+
+type FieldProps = ComponentProps<'input'> & { label: string; errors?: string[] };
+
+export function Field({ label, errors, ...input }: FieldProps) {
+  const id = useId();
+
+  return (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <input id={id} aria-invalid={Boolean(errors)} aria-describedby={errors && `${id}-errors`} {...input} />
+      {errors && (
+        <p id={`${id}-errors`} className="field-errors">
+          {errors.join(' ')}
+        </p>
+      )}
+    </div>
+  );
+}

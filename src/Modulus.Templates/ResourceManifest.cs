@@ -245,5 +245,58 @@ internal static class ResourceManifest
             = "module/tests/{{ModuleName}}.Tests.Architecture/{{ModuleName}}.Tests.Architecture.csproj.template",
         ["Modulus.Templates.templates.module.tests.ModuleName.Tests.Architecture.LayerDependencyTests.cs.template"]
             = "module/tests/{{ModuleName}}.Tests.Architecture/LayerDependencyTests.cs.template",
+
+        ["Modulus.Templates.templates.init.web._dependency-cruiser.mjs.template"]
+            = "init/web/.dependency-cruiser.mjs.template",
+        ["Modulus.Templates.templates.init.web._editorconfig.template"]
+            = "init/web/.editorconfig.template",
+        ["Modulus.Templates.templates.init.web._gitattributes.template"]
+            = "init/web/.gitattributes.template",
+        ["Modulus.Templates.templates.init.web._gitignore.template"]
+            = "init/web/.gitignore.template",
+        ["Modulus.Templates.templates.init.web.index.html.template"]
+            = "init/web/index.html.template",
+        ["Modulus.Templates.templates.init.web.kubb.config.ts.template"]
+            = "init/web/kubb.config.ts.template",
+        ["Modulus.Templates.templates.init.web.package-lock.json.template"]
+            = "init/web/package-lock.json.template",
+        ["Modulus.Templates.templates.init.web.package.json.template"]
+            = "init/web/package.json.template",
+        ["Modulus.Templates.templates.init.web.src.main.tsx.template"]
+            = "init/web/src/main.tsx.template",
+        ["Modulus.Templates.templates.init.web.src.routes.__root.tsx.template"]
+            = "init/web/src/routes/__root.tsx.template",
+        ["Modulus.Templates.templates.init.web.src.routes.index.tsx.template"]
+            = "init/web/src/routes/index.tsx.template",
+        ["Modulus.Templates.templates.init.web.src.routeTree.gen.ts.template"]
+            = "init/web/src/routeTree.gen.ts.template",
+        ["Modulus.Templates.templates.init.web.src.shared.api.problem.test.ts.template"]
+            = "init/web/src/shared/api/problem.test.ts.template",
+        ["Modulus.Templates.templates.init.web.src.shared.api.problem.ts.template"]
+            = "init/web/src/shared/api/problem.ts.template",
+        ["Modulus.Templates.templates.init.web.src.shared.lib.format.ts.template"]
+            = "init/web/src/shared/lib/format.ts.template",
+        ["Modulus.Templates.templates.init.web.src.shared.ui.app.css.template"]
+            = "init/web/src/shared/ui/app.css.template",
+        ["Modulus.Templates.templates.init.web.src.shared.ui.Field.tsx.template"]
+            = "init/web/src/shared/ui/Field.tsx.template",
+        ["Modulus.Templates.templates.init.web.src.shared.ui.ProblemMessage.tsx.template"]
+            = "init/web/src/shared/ui/ProblemMessage.tsx.template",
+        ["Modulus.Templates.templates.init.web.tsconfig.json.template"]
+            = "init/web/tsconfig.json.template",
+        ["Modulus.Templates.templates.init.web.tsr.config.json.template"]
+            = "init/web/tsr.config.json.template",
+        ["Modulus.Templates.templates.init.web.vite.config.ts.template"]
+            = "init/web/vite.config.ts.template",
+        ["Modulus.Templates.templates.init.host.wwwroot._gitkeep"]
+            = "init/src/{{SolutionName}}.WebApi/wwwroot/.gitkeep",
+        ["Modulus.Templates.templates.module_web.src.modules.ModuleName.index.ts.template"]
+            = "module-web/src/modules/{{ModuleNameLower}}/index.ts.template",
+        ["Modulus.Templates.templates.module_web.src.modules.ModuleName.queries.ModuleName.queries.ts.template"]
+            = "module-web/src/modules/{{ModuleNameLower}}/queries/{{ModuleNameLower}}.queries.ts.template",
+        ["Modulus.Templates.templates.module_web.src.modules.ModuleName.screens.ModuleNameHome.tsx.template"]
+            = "module-web/src/modules/{{ModuleNameLower}}/screens/{{ModuleName}}Home.tsx.template",
+        ["Modulus.Templates.templates.module_web.src.routes.ModuleName.index.tsx.template"]
+            = "module-web/src/routes/{{ModuleNameLower}}/index.tsx.template",
     };
 }

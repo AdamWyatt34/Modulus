@@ -168,4 +168,18 @@ public class TemplateEngineModuleTests
         endpoints.Content.ShouldContain(group + ";");
         endpoints.Content.ShouldContain(group + ".RequireAuthorization();");
     }
+
+    [Fact]
+    public void GenerateModuleWeb_UsesLowercasePathsAndCamelCaseQueries()
+    {
+        var files = new TemplateEngine().GenerateModuleWeb(CreateOptions() with { ModuleName = "OrderProcessing" })
+            .ToDictionary(file => file.RelativePath, file => file.Content);
+        files.Count.ShouldBe(4);
+        files["src/modules/orderprocessing/index.ts"].ShouldContain("OrderProcessingHome");
+        var queries = files["src/modules/orderprocessing/queries/orderprocessing.queries.ts"];
+        queries.ShouldContain("orderProcessingQueries");
+        queries.ShouldContain("useGetOrderProcessingSample");
+        files["src/modules/orderprocessing/screens/OrderProcessingHome.tsx"].ShouldContain("OrderProcessingHome");
+        files["src/routes/orderprocessing/index.tsx"].ShouldContain("createFileRoute('/orderprocessing/')");
+    }
 }

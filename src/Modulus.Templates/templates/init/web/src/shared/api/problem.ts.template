@@ -1,0 +1,39 @@
+export type Problem = {
+  status: number;
+  title: string;
+  detail?: string;
+  /** Validation messages keyed by request field, e.g. `customerName`. */
+  fieldErrors: Record<string, string[]>;
+};
+
+type ProblemBody = { title?: string; detail?: string; errors?: Record<string, string[]> };
+
+// Every module's generated client has its own ResponseError class, so match on the name.
+function isResponseError(error: unknown): error is Error & { status: number; data: ProblemBody | undefined } {
+  return error instanceof Error && error.name === 'ResponseError';
+}
+
+/** Returns the backend's ApiResults.Problem shape. Only a ResponseError has a server body to map. */
+export function toProblem(error: unknown): Problem {
+  if (!isResponseError(error)) {
+    return { status: 500, title: 'Something went wrong', detail: 'Could not reach the server.', fieldErrors: {} };
+  }
+
+  const body = error.data;
+  return {
+    status: error.status,
+    title: body?.title ?? 'Something went wrong',
+    detail: body?.detail,
+    fieldErrors: Object.fromEntries(
+      Object.entries(body?.errors ?? {}).map(([property, messages]) => [toFieldName(property), messages]),
+    ),
+  };
+}
+
+// FluentValidation reports C# property names (CustomerName); the JSON contract uses customerName.
+function toFieldName(property: string) {
+  return property
+    .split('.')
+    .map((part) => part.charAt(0).toLowerCase() + part.slice(1))
+    .join('.');
+}

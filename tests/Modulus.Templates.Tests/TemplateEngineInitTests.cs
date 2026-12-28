@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Text.Json.Nodes;
 using Modulus.Templates;
 using Shouldly;
 using Xunit;
@@ -382,5 +383,196 @@ public class TemplateEngineInitTests
         host.ShouldContain("<Delete Condition=\"'$(CanRunHost)' == 'true'\" Files=\"$(_OpenApiDocumentsCache)\" />\n    <CallTarget Condition=\"'$(CanRunHost)' == 'true'\" Targets=\"GenerateOpenApiDocuments\" />");
         outputs.Single(o => o.RelativePath == "src/EShop.WebApi/Properties/launchSettings.json")
             .Content.ShouldContain("\"launchUrl\": \"scalar\"");
+    }
+
+    [Fact]
+    public void ManifestCoversEveryResource()
+    {
+        typeof(TemplateEngine).Assembly.GetManifestResourceNames().Order()
+            .ShouldBe(ResourceManifest.Entries.Keys.Order());
+    }
+
+    [Fact]
+    public void WebFilesHaveResolvedNamesAndMatchingPackageMetadata()
+    {
+        var files = new TemplateEngine().GenerateInit(new InitOptions { SolutionName = "Shop", IncludeWeb = true })
+            .ToDictionary(file => file.RelativePath, file => file.Content);
+        var web = files.Where(pair => pair.Key.StartsWith("web/", StringComparison.Ordinal)).ToArray();
+        web.Length.ShouldBe(21);
+        files.Keys.ShouldContain("src/Shop.WebApi/wwwroot/.gitkeep");
+        foreach (var file in files)
+        {
+            file.Key.ShouldNotContain("{{");
+            file.Value.ShouldNotContain("{{");
+        }
+        foreach (var file in web)
+            file.Value.ShouldNotContain("\r");
+
+        files["web/index.html"].ShouldContain("<title>Shop</title>");
+        files["web/src/routes/index.tsx"].ShouldContain("<h1>Shop</h1>");
+        files["web/vite.config.ts"].ShouldContain("'^/api/'");
+        var package = JsonNode.Parse(files["web/package.json"])!;
+        var locked = JsonNode.Parse(files["web/package-lock.json"])!;
+        var root = locked["packages"]![""]!;
+        foreach (var entry in new[] { package, locked, root })
+            entry["name"]!.GetValue<string>().ShouldBe("shop-web");
+        foreach (var field in new[] { "dependencies", "devDependencies", "engines" })
+            JsonNode.DeepEquals(root[field], package[field]).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void WebWiringIsOptIn(bool aspire, bool web)
+    {
+        var options = CreateOptions(aspire, "rabbitmq", ci: "github", includeDockerfile: true);
+        var engine = new TemplateEngine();
+        var files = engine.GenerateInit(options with { IncludeWeb = web });
+        files.Count(f => f.Content.Contains("Aspire.Hosting.JavaScript")).ShouldBe(aspire && web ? 2 : 0);
+        if (web)
+            return;
+
+        var expected = ResourceManifest.Entries.Values.Where(path =>
+            path.StartsWith("init/", StringComparison.Ordinal) && !path.StartsWith("init/web/", StringComparison.Ordinal)
+            && !path.Contains("wwwroot") && (aspire || !path.StartsWith("init/aspire/", StringComparison.Ordinal)))
+            .Select(path => path[5..].Replace(".template", "").Replace("{{SolutionName}}", "EShop"));
+        files.Select(file => file.RelativePath).Order().ShouldBe(expected.Order());
+        foreach (var file in files)
+            foreach (var marker in new[] { "UseStaticFiles", "MapFallback", "AddViteApp", "setup-node", "FROM node:" })
+                file.Content.ShouldNotContain(marker);
+    }
+
+    [Fact]
+    public void WebWorkflowMatchesExpectedText()
+    {
+        var options = new InitOptions { SolutionName = "Shop", IncludeWeb = true, IncludeDockerfile = true, Ci = "github" };
+        var actual = new TemplateEngine().GenerateInit(options).Single(f => f.RelativePath == ".github/workflows/ci.yml");
+        const string expected = """
+            name: CI
+
+            on:
+              push:
+                branches: [main]
+              pull_request:
+                branches: [main]
+
+            # Least privilege: this workflow only reads the repo.
+            permissions:
+              contents: read
+
+            jobs:
+              build:
+                runs-on: ubuntu-latest
+
+                steps:
+                  - name: Checkout
+                    uses: actions/checkout@v4
+
+                  - name: Setup .NET
+                    uses: actions/setup-dotnet@v4
+                    with:
+                      dotnet-version: '10.0.x'
+
+                  - name: Restore
+                    run: dotnet restore Shop.slnx
+
+                  - name: Build
+                    run: dotnet build Shop.slnx --configuration Release --no-restore
+
+                  - name: Check OpenAPI documents are committed
+                    run: |
+                      git add --intent-to-add openapi
+                      git diff --exit-code -- openapi
+
+                  - name: Test
+                    run: dotnet test Shop.slnx --configuration Release --no-build
+
+                  - name: Setup Node
+                    uses: actions/setup-node@v4
+                    with:
+                      node-version: '26'
+                      cache: npm
+                      cache-dependency-path: web/package-lock.json
+
+                  - name: Install frontend packages
+                    working-directory: web
+                    run: npm ci
+
+                  - name: Verify frontend
+                    working-directory: web
+                    run: npm run verify
+
+            """;
+        actual.Content.ReplaceLineEndings("\n").ShouldBe(expected.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void WebDockerfileMatchesExpectedText()
+    {
+        var options = new InitOptions { SolutionName = "Shop", IncludeWeb = true, IncludeDockerfile = true, Ci = "github" };
+        var actual = new TemplateEngine().GenerateInit(options).Single(f => f.RelativePath == "Dockerfile");
+        const string expected = """
+            # syntax=docker/dockerfile:1
+            FROM node:26-slim AS web
+            WORKDIR /web
+
+            COPY web/package.json web/package-lock.json ./
+            RUN npm ci
+            COPY web/ ./
+            RUN npm run build
+
+            FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+            WORKDIR /src
+
+            COPY . .
+            RUN dotnet restore "Shop.slnx"
+            RUN dotnet publish "src/Shop.WebApi/Shop.WebApi.csproj" \
+                --configuration Release \
+                --no-restore \
+                --output /app/publish
+
+            FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+            WORKDIR /app
+            COPY --from=build /app/publish .
+            COPY --from=web /web/dist ./wwwroot
+            ENTRYPOINT ["dotnet", "Shop.WebApi.dll"]
+
+            """;
+        actual.Content.ReplaceLineEndings("\n").ShouldBe(expected.ReplaceLineEndings("\n"));
+    }
+
+    [Theory]
+    [InlineData("inmemory")]
+    [InlineData("rabbitmq")]
+    public void WebAppHostPreservesTransport(string transport)
+    {
+        var options = CreateOptions(true, transport) with { SolutionName = "Shop", IncludeWeb = true };
+        var actual = new TemplateEngine().GenerateInit(options).Single(f => f.RelativePath == "aspire/Shop.AppHost/Program.cs");
+        var project = transport == "rabbitmq"
+            ? """
+              var rabbitmq = builder.AddRabbitMQ("messaging");
+
+              var webapi = builder.AddProject<Projects.Shop_WebApi>("webapi")
+                  .WithReference(rabbitmq)
+                  .WaitFor(rabbitmq);
+              """
+            : "var webapi = builder.AddProject<Projects.Shop_WebApi>(\"webapi\");";
+        var expected = $"""
+            var builder = DistributedApplication.CreateBuilder(args);
+
+            {project}
+
+            var web = builder.AddViteApp("web", "../../web")
+                .WithReference(webapi)
+                .WaitFor(webapi);
+
+            webapi.PublishWithContainerFiles(web, "./wwwroot");
+
+            builder.Build().Run();
+
+            """;
+        actual.Content.ReplaceLineEndings("\n").ShouldBe(expected.ReplaceLineEndings("\n"));
     }
 }

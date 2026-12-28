@@ -1,0 +1,61 @@
+// Frontend counterpart of the backend layer tests.
+
+const inModule = '^src/modules/([^/]+)/';
+
+/** @type {import('dependency-cruiser').IConfiguration} */
+export default {
+  forbidden: [
+    {
+      name: 'modules-do-not-reference-each-other',
+      comment: 'Combine modules in a route instead.',
+      severity: 'error',
+      from: { path: inModule },
+      to: { path: '^src/modules/', pathNot: '^src/modules/$1/' },
+    },
+    {
+      name: 'modules-do-not-know-the-host',
+      comment: 'A module must not import routes or app startup.',
+      severity: 'error',
+      from: { path: '^src/modules/' },
+      to: { path: '^src/(routes|main|routeTree)' },
+    },
+    {
+      name: 'host-uses-public-api-only',
+      comment: "Import from '@/modules/<name>', never from a file inside it.",
+      severity: 'error',
+      from: { pathNot: '^src/modules/' },
+      to: { path: '^src/modules/[^/]+/', pathNot: '^src/modules/[^/]+/index\\.ts$' },
+    },
+    {
+      name: 'shared-knows-no-module',
+      severity: 'error',
+      from: { path: '^src/shared/' },
+      to: { path: '^src/(modules|routes)/' },
+    },
+    {
+      name: 'domain-is-pure',
+      comment: 'Domain may only use its own files and the generated contract types.',
+      severity: 'error',
+      from: { path: `${inModule}domain/`, pathNot: '\\.test\\.tsx?$' },
+      to: { pathNot: '^src/modules/$1/(domain|api/types)/' },
+    },
+    {
+      name: 'only-queries-and-commands-call-the-api',
+      comment: 'Screens and UI use domain types, queries and commands, not the generated client.',
+      severity: 'error',
+      from: { path: `${inModule}(screens|ui)/` },
+      to: { path: '^src/modules/$1/api/' },
+    },
+    {
+      name: 'no-circular',
+      severity: 'error',
+      from: { pathNot: '/api/' },
+      to: { circular: true },
+    },
+  ],
+  options: {
+    tsConfig: { fileName: 'tsconfig.json' },
+    tsPreCompilationDeps: true,
+    doNotFollow: { path: 'node_modules' },
+  },
+};

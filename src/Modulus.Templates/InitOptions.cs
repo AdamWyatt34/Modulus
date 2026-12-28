@@ -42,6 +42,8 @@ public sealed record InitOptions
     /// </summary>
     public bool IncludeDockerfile { get; init; }
 
+    public bool IncludeWeb { get; init; }
+
     private static string ResolveDefaultVersion()
     {
         var version = typeof(InitOptions).Assembly
