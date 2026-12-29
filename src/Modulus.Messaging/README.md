@@ -86,14 +86,15 @@ Key options (all bindable from the `Messaging` section):
 public record OrderShipped(Guid OrderId, DateTime ShippedAt)
     : IntegrationEvent;
 
-// Publish directly via the message bus
-await messageBus.Publish(new OrderShipped(orderId, DateTime.UtcNow));
+// In a command handler with an injected IModuleOutbox<ShipOrderHandler> (recommended).
+// The event commits with the business data.
+outbox.Add(new OrderShipped(orderId, DateTime.UtcNow));
 
-// Or store in the outbox for reliable delivery
-await outboxStore.Save(new OrderShipped(orderId, DateTime.UtcNow));
+// Or publish directly via the message bus (not transactional)
+await messageBus.Publish(new OrderShipped(orderId, DateTime.UtcNow));
 ```
 
-When using the outbox, events are stored as rows in the outbox table before being published. The default `IOutboxStore` commits through the package's own `OutboxDbContext`, in its own transaction — durable and broker-outage-safe, but **not** atomic with your business `SaveChanges`. For strict same-transaction atomicity, map `OutboxMessage` into your application `DbContext` (and attach `OutboxNotifyingInterceptor` to it) so business rows and outbox rows commit in one `SaveChanges` — see the [outbox documentation](https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern) for both setups. A background `OutboxProcessor` dispatches pending messages through the configured transport, retrying per `RetryPolicy` before dead-lettering.
+When using the outbox, events are stored as rows in the outbox table before being published. `IModuleOutbox<T>` stages the row on the module's own context, so it commits with your business data. The standalone `IOutboxStore` commits through the package's own `OutboxDbContext`, in its own transaction — durable and broker-outage-safe, but **not** atomic with your business `SaveChanges`. See the [outbox documentation](https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern) for both setups. A background `OutboxProcessor` dispatches pending messages through the configured transport, retrying per `RetryPolicy` before dead-lettering.
 
 ## Handling Events
 

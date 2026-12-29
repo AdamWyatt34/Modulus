@@ -16,7 +16,7 @@ modulus doctor [--solution <path>] [--json] [--strict]
 | Unit of work | Warn | No more than one module registers a plain `services.AddScoped<IUnitOfWork>(...)` (pre-4.1 scaffolds did, so only the last module's changes were saved). Migrate to `services.AddModuleUnitOfWork<TDbContext>(...)` |
 | Messaging config | Warn | If `ModulusKit.Messaging` is referenced: the `Messaging` section exists, `Transport` is valid, and broker transports have connection settings |
 | Project references | Fail | Every `<ProjectReference>` target exists on disk |
-| Migration guidance | Warn | `AddModulusOutbox`/`AddModulusInbox` calls are paired with `UseModulusMessagingMigrationsAsync()` |
+| Migration guidance | Warn | `AddModulusOutbox`/`AddModulusInbox` calls in the host's `Program.cs` are paired with `UseModulusMessagingMigrationsAsync()` |
 
 ## Options
 

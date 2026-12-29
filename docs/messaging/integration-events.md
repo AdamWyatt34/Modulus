@@ -201,33 +201,28 @@ Modulus makes a clear distinction between domain events and integration events. 
 - Cross-service communication in a distributed system
 
 ::: tip A common pattern
-A domain event handler publishes a corresponding integration event. This lets you keep in-process logic synchronous while still notifying external modules asynchronously:
+A domain event handler queues a corresponding integration event in its [module's outbox](./outbox-pattern#one-outbox-per-module). This lets you keep in-process logic synchronous while still notifying external modules asynchronously:
 
 ```csharp
-public sealed class PublishOrderCreatedIntegrationEventHandler
+public sealed class QueueOrderCreatedIntegrationEventHandler(
+    IModuleOutbox<QueueOrderCreatedIntegrationEventHandler> outbox)
     : IDomainEventHandler<OrderPlacedEvent>
 {
-    private readonly IMessageBus _messageBus;
-
-    public PublishOrderCreatedIntegrationEventHandler(IMessageBus messageBus)
-    {
-        _messageBus = messageBus;
-    }
-
-    public async Task Handle(
+    public Task Handle(
         OrderPlacedEvent domainEvent,
         CancellationToken cancellationToken)
     {
-        await _messageBus.Publish(
-            new OrderCreatedEvent(
-                domainEvent.OrderId,
-                domainEvent.CustomerId,
-                domainEvent.Total,
-                domainEvent.Items),
-            cancellationToken);
+        outbox.Add(new OrderCreatedEvent(
+            domainEvent.OrderId,
+            domainEvent.CustomerId,
+            domainEvent.Total,
+            domainEvent.Items));
+        return Task.CompletedTask;
     }
 }
 ```
+
+The scaffolded `BaseDbContext` stores these events in a second save, right after the business data. Queue the event in the command handler when both must commit together.
 :::
 
 ## Best Practices

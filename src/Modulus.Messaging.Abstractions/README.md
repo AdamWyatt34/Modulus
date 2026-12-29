@@ -49,7 +49,20 @@ public class OrderShippedHandler : IIntegrationEventHandler<OrderShipped>
 
 ### Outbox Pattern
 
-The `IOutboxStore` interface enables the transactional outbox pattern — events are stored as database rows, then published reliably by a background processor with per-row retry backoff and dead-lettering. (Whether the row commits in the same transaction as your business data depends on how the store is configured — see the [outbox documentation](https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern) for the two supported setups.)
+The outbox stores events as database rows, then a background processor publishes them reliably with per-row retry backoff and dead-lettering.
+
+`IModuleOutbox<TPublisher>` queues events in the publishing module's own outbox. `Add` only stages the row, and the module's next `SaveChangesAsync` commits it with the business data. Pass the publishing class as `TPublisher`.
+
+```csharp
+public interface IModuleOutbox<TPublisher>
+{
+    void Add(IIntegrationEvent @event);
+
+    void Add(IIntegrationEvent @event, DateTimeOffset enqueueAtUtc);
+}
+```
+
+`IOutboxStore` is the storage contract. Its `Save` commits immediately through the standalone `OutboxDbContext`, separately from your business data. See the [outbox documentation](https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern) for both setups.
 
 ```csharp
 public interface IOutboxStore

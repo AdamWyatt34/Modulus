@@ -305,7 +305,7 @@ services.AddDbContext<AppDbContext>((sp, options) =>
 
 ## Inbox Pattern (Consumer Idempotency)
 
-Register with `AddModulusInbox(...)`. Consumption is **reservation-based**: each (event, handler) pair is atomically reserved before execution and marked processed after, so concurrent duplicate deliveries execute each handler exactly once. A crashed consumer's reservation goes stale after `MessagingOptions.ConsumerReservationTimeout` (default 5 minutes) and is taken over on redelivery — at-least-once delivery is preserved, and `modulus dlq replay` re-runs only handlers that never succeeded. Without `AddModulusInbox`, handlers run with no deduplication. There is no inbox polling loop — dedup happens inline at transport-delivery time.
+Register each module's inbox with `AddModulusInbox<TContext>(...)`. Consumption is **reservation-based**: each (event, handler) pair is atomically reserved before execution and marked processed after, so concurrent duplicate deliveries execute each handler exactly once. A crashed consumer's reservation goes stale after `MessagingOptions.ConsumerReservationTimeout` (default 5 minutes) and is taken over on redelivery — at-least-once delivery is preserved, and `modulus dlq replay` re-runs only handlers that never succeeded. Without an inbox, handlers run with no deduplication. There is no inbox polling loop — dedup happens inline at transport-delivery time.
 
 ---
 
@@ -447,9 +447,8 @@ public async Task<Result<Order>> Handle(GetOrderQuery query, CancellationToken c
 // BAD — not transactional; if the DB commit fails, the event is already published
 await messageBus.Publish(new OrderPlacedEvent(...), ct);
 
-// GOOD — stored in outbox, published after transaction commits
-await outboxStore.Save(new OrderPlacedEvent(...), ct);
-await dbContext.SaveChangesAsync(ct);
+// GOOD — IModuleOutbox<T> stages the event, and the module's save commits it with the data
+outbox.Add(new OrderPlacedEvent(...));
 ```
 
 ### WARNING: Using domain events for cross-module communication
@@ -459,7 +458,7 @@ await dbContext.SaveChangesAsync(ct);
 await mediator.Publish(new OrderPlacedDomainEvent(order.Id), ct);
 
 // GOOD — use integration events for cross-module communication
-await outboxStore.Save(new OrderPlacedEvent(order.Id, ...), ct);
+outbox.Add(new OrderPlacedEvent(order.Id, ...));
 ```
 
 ### WARNING: Manually registering handlers
