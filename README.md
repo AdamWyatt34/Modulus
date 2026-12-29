@@ -68,6 +68,14 @@ modulus add-consumer OrderPlaced --module Catalog
 
 Strongly typed IDs, handler registration, and module discovery all work automatically once the packages are referenced. No additional setup is needed.
 
+### Use an AI coding agent
+
+This repository includes a skill that teaches coding agents such as Claude Code how to work in a ModulusKit solution. Install it from your solution's root:
+
+```bash
+npx skills add adamwyatt34/Modulus --skill moduluskit
+```
+
 ## Architecture Overview
 
 ```mermaid
