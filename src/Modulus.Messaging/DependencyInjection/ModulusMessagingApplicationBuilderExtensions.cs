@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Modulus.Messaging.Inbox;
 using Modulus.Messaging.Outbox;
 
@@ -17,11 +20,9 @@ public static class ModulusMessagingApplicationBuilderExtensions
     /// so the call is a no-op in that scenario.
     /// </summary>
     /// <remarks>
-    /// Modulus.Messaging ships provider-agnostic — consumers add their own
-    /// <c>Microsoft.EntityFrameworkCore.SqlServer</c> / <c>Npgsql.EntityFrameworkCore.PostgreSQL</c> /
-    /// <c>Microsoft.EntityFrameworkCore.Sqlite</c> reference and generate migrations against their
-    /// chosen provider. See <c>src/Modulus.Messaging/Migrations/README.md</c> in the source repo
-    /// for the recommended workflow.
+    /// Modulus.Messaging ships no migrations. When a messaging context owns its tables, generate the
+    /// migrations in the host project and set <c>MigrationsAssembly</c> to it. A context without migrations
+    /// is skipped, which is expected when the application's own DbContext owns the outbox table.
     /// </remarks>
     public static async Task UseModulusMessagingMigrationsAsync(
         this IHost host,
@@ -32,12 +33,23 @@ public static class ModulusMessagingApplicationBuilderExtensions
         await using var scope = host.Services.CreateAsyncScope();
         var provider = scope.ServiceProvider;
 
-        var outbox = provider.GetService<OutboxDbContext>();
-        if (outbox is not null && outbox.Database.IsRelational())
-            await outbox.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+        await MigrateAsync(provider.GetService<OutboxDbContext>(), provider, cancellationToken).ConfigureAwait(false);
+        await MigrateAsync(provider.GetService<InboxDbContext>(), provider, cancellationToken).ConfigureAwait(false);
+    }
 
-        var inbox = provider.GetService<InboxDbContext>();
-        if (inbox is not null && inbox.Database.IsRelational())
-            await inbox.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
+    private static async Task MigrateAsync(DbContext? context, IServiceProvider provider, CancellationToken cancellationToken)
+    {
+        if (context is null || !context.Database.IsRelational())
+            return;
+
+        if (!context.Database.GetMigrations().Any())
+        {
+            provider.GetService<ILoggerFactory>()?.CreateLogger(context.GetType()).LogInformation(
+                "Skipping migrations for {Context} because {MigrationsAssembly} contains none for this context.",
+                context.GetType().Name, context.GetService<IMigrationsAssembly>().Assembly.GetName().Name);
+            return;
+        }
+
+        await context.Database.MigrateAsync(cancellationToken).ConfigureAwait(false);
     }
 }

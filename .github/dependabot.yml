@@ -13,10 +13,10 @@ updates:
         patterns:
           - "*"
     ignore:
-      # Version 11 ships no net8.0 build; the runtime library packages still do.
+      # Each framework pins its own major. A major bump would move net10.0 apps to version 11.
       - dependency-name: "Microsoft.Extensions.*"
         update-types: ["version-update:semver-major"]
-      - dependency-name: "System.Text.Json"
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: ["version-update:semver-major"]
       # Analyzers and generators don't load in a compiler older than the Roslyn they reference.
       - dependency-name: "Microsoft.CodeAnalysis.*"

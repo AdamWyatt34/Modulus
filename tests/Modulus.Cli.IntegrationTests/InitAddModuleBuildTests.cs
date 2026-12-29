@@ -48,6 +48,9 @@ public class InitAddModuleBuildTests
         var moduleRoot = Path.Combine(solutionRoot, "src", "Modules", moduleName);
         Directory.Exists(moduleRoot).ShouldBeTrue($"expected module directory at {moduleRoot}");
 
+        var (_, sdkVersion) = await CapturingProcessRunner.RunAsync("dotnet", ["--version"], solutionRoot);
+        sdkVersion.Trim().ShouldStartWith("10.");
+
         var (buildExit, buildErrors) = await CapturingProcessRunner.BuildAsync(slnxPath, solutionRoot);
 
         buildExit.ShouldBe(0, $"scaffolded solution should build cleanly:\n{buildErrors}");

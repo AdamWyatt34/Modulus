@@ -23,6 +23,7 @@
          silently never fired from the published package. -->
     <DevelopmentDependency>true</DevelopmentDependency>
     <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_AddAnalyzerAssetsToPackage</TargetsForTfmSpecificContentInPackage>
     <!-- No build output in the package means no symbols package either (its NU5017). -->
     <IncludeSymbols>false</IncludeSymbols>
