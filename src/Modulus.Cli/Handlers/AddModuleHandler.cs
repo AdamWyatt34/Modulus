@@ -142,6 +142,16 @@ public sealed class AddModuleHandler(
             console.WriteLine($"Note: Events queued by domain event handlers are not stored until SaveChangesAsync in {baseContext} saves pending outbox rows. See {upgradeGuide}");
         }
 
+        if (!fileSystem.FileExists(Path.Combine(solutionRoot, "src", "BuildingBlocks.Infrastructure", "Persistence", "UtcDateTimeConverter.cs")))
+        {
+            var index = filtered.FindIndex(o => o.RelativePath.EndsWith($"{moduleName}ReadOnlyDbContext.cs", StringComparison.Ordinal));
+            var context = filtered[index];
+            var lines = context.Content.Split('\n').ToList();
+            lines.RemoveRange(lines.FindIndex(line => line.Contains("void ConfigureConventions(")), 6);
+            lines.RemoveAll(line => line.Trim() == $"using {solutionName}.BuildingBlocks.Infrastructure.Persistence;");
+            filtered[index] = context with { Content = string.Join('\n', lines) };
+        }
+
         if (MissingPkcsVersion(Path.Combine(solutionRoot, "Directory.Packages.props")))
         {
             var index = filtered.FindIndex(o => o.RelativePath.EndsWith($"{moduleName}.Infrastructure.csproj", StringComparison.Ordinal));

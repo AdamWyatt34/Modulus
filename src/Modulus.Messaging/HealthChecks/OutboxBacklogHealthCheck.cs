@@ -22,6 +22,7 @@ internal sealed class OutboxBacklogHealthCheck(
         var data = new Dictionary<string, object>();
         var pending = 0;
         var configured = false;
+        var failures = new List<(string Outbox, Exception Error)>();
         foreach (var module in ModuleOutboxRegistration.All(registrations.ServiceProvider))
         {
             try
@@ -40,9 +41,20 @@ internal sealed class OutboxBacklogHealthCheck(
             }
             catch (Exception ex)
             {
-                return new HealthCheckResult(context.Registration.FailureStatus,
-                    $"Outbox backlog query failed for {module?.Name ?? nameof(OutboxDbContext)}.", ex);
+                failures.Add((module?.Name ?? nameof(OutboxDbContext), ex));
+                if (cancellationToken.IsCancellationRequested)
+                    break;
             }
+        }
+
+        if (failures.Count > 0)
+        {
+            // No "pending" total here: it would leave out the outboxes that failed.
+            return new HealthCheckResult(
+                context.Registration.FailureStatus,
+                $"Outbox backlog query failed for {string.Join(", ", failures.Select(failure => failure.Outbox))}.",
+                failures.Count == 1 ? failures[0].Error : new AggregateException(failures.Select(failure => failure.Error)),
+                data);
         }
 
         if (!configured)

@@ -5,7 +5,7 @@ description: |
   Use when: writing or modifying C# handlers, pipeline behaviors, mediator pipeline, MassTransit consumers/publishers, EF Core outbox/inbox, CLI commands, Roslyn source generators or analyzers, or any backend library code under src/.
 tools: Read, Edit, Write, Glob, Grep, Bash
 model: sonnet
-skills: csharp, xunit, fluent-validation, masstransit, ef-core, roslyn, system-commandline
+skills: csharp, xunit, fluent-validation, ef-core, roslyn, system-commandline
 ---
 
 You are a senior .NET backend engineer working on **Modulus** — a modular library ecosystem for scaffolding .NET modular monolith solutions. This is a **library project** (not a reference application), published as 7 NuGet packages under the `ModulusKit.*` prefix.

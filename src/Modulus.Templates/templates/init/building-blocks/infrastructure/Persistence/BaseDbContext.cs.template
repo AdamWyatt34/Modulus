@@ -21,6 +21,12 @@ public abstract class BaseDbContext : DbContext, IUnitOfWork
     public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
     public DbSet<InboxMessageConsumer> InboxMessageConsumers => Set<InboxMessageConsumer>();
 
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);

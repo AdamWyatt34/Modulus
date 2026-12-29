@@ -34,7 +34,7 @@ Running `modulus add-entity Product --module Catalog --aggregate --properties "N
 | `src/Catalog.Domain/Entities/Product.cs` | The entity/aggregate class |
 | `src/Catalog.Domain/Repositories/IProductRepository.cs` | Repository interface (self-contained, Domain has no outward dependencies) |
 | `src/Catalog.Infrastructure/Persistence/Repositories/ProductRepository.cs` | EF Core repository (aggregates inherit `EfRepository<,>`) |
-| `src/Catalog.Infrastructure/Persistence/Configurations/ProductConfiguration.cs` | EF Core entity type configuration (auto-discovered by the DbContext) |
+| `src/Catalog.Infrastructure/Persistence/Configurations/ProductConfiguration.cs` | EF Core entity type configuration (auto-discovered by the DbContext). Nullable properties such as `Email:string?` become nullable columns, and strings are limited to 200 characters |
 | `tests/Catalog.Tests.Unit/Domain/ProductTests.cs` | Starter unit test for the factory method |
 
 ### Entity file

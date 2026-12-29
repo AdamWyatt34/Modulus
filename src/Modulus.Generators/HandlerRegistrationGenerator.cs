@@ -334,6 +334,7 @@ public sealed class HandlerRegistrationGenerator : IIncrementalGenerator
         sb.AppendLine("#nullable enable");
         sb.AppendLine();
         sb.AppendLine("using Microsoft.Extensions.DependencyInjection;");
+        sb.AppendLine("using Microsoft.Extensions.DependencyInjection.Extensions;");
         sb.AppendLine();
         sb.AppendLine($"namespace {ns};");
         sb.AppendLine();
@@ -365,7 +366,10 @@ public sealed class HandlerRegistrationGenerator : IIncrementalGenerator
                 sb.AppendLine($"        // {GetCategoryComment(group.Key)}");
                 foreach (var reg in group)
                 {
-                    sb.AppendLine($"        services.AddScoped<{reg.InterfaceFullyQualifiedName}, {reg.HandlerFullyQualifiedName}>();");
+                    // AddModulusMessaging registers integration event handlers too, and may run first.
+                    sb.AppendLine(group.Key == HandlerCategory.IntegrationEvent
+                        ? $"        services.TryAddEnumerable(ServiceDescriptor.Scoped<{reg.InterfaceFullyQualifiedName}, {reg.HandlerFullyQualifiedName}>());"
+                        : $"        services.AddScoped<{reg.InterfaceFullyQualifiedName}, {reg.HandlerFullyQualifiedName}>();");
                 }
             }
 

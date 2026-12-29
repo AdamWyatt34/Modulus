@@ -36,6 +36,24 @@ public class EntityGeneratorTests
         outputs.ShouldContain(o => o.RelativePath == "tests/Catalog.Tests.Unit/Domain/ProductTests.cs");
     }
 
+    [Theory]
+    [InlineData("string", "builder.Property(e => e.Value)\n            .IsRequired()\n            .HasMaxLength(200);")]
+    [InlineData("string?", "builder.Property(e => e.Value)\n            .HasMaxLength(200);")]
+    [InlineData("decimal", "builder.Property(e => e.Value).IsRequired();")]
+    [InlineData("decimal?", null)]
+    public void Generate_Configuration_RequiresOnlyNonNullableProperties(string type, string? expected)
+    {
+        var options = CreateOptions(properties: [new EntityProperty("Value", type)]);
+
+        var configuration = new EntityGenerator().Generate(options)
+            .Single(o => o.RelativePath.EndsWith("ProductConfiguration.cs")).Content.ReplaceLineEndings("\n");
+
+        if (expected is null)
+            configuration.ShouldNotContain("e.Value");
+        else
+            configuration.ShouldContain(expected);
+    }
+
     [Fact]
     public void Generate_NotAggregate_UsesEntityBaseClass()
     {

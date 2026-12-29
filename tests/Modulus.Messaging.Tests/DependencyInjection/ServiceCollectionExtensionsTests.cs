@@ -140,6 +140,22 @@ public class ServiceCollectionExtensionsTests
     }
 
     [Fact]
+    public void AddModulusMessaging_HandlerAlreadyRegistered_DoesNotRegisterItAgain()
+    {
+        // A host calls its generated AddModulusHandlers first, which registers every event handler it can see.
+        var services = new ServiceCollection();
+        services.AddScoped<Abstractions.IIntegrationEventHandler<TestOrderCreatedEvent>, TestOrderCreatedHandler>();
+
+        services.AddModulusMessaging(options =>
+        {
+            options.Transport = Transport.InMemory;
+            options.Assemblies.Add(typeof(TestOrderCreatedEvent).Assembly);
+        });
+
+        services.Count(descriptor => descriptor.ImplementationType == typeof(TestOrderCreatedHandler)).ShouldBe(1);
+    }
+
+    [Fact]
     public void PrefetchCount_OutOfRange_Throws()
     {
         var services = new ServiceCollection();

@@ -106,7 +106,10 @@ public static class ServiceCollectionExtensions
         ValidateRetryPolicy(options.RetryPolicy, nameof(MessagingOptions.RetryPolicy));
         ValidateRetryPolicy(options.ConsumerRetry, nameof(MessagingOptions.ConsumerRetry));
         ValidateRetention(options.Retention);
-        ValidateTransportConfiguration(options);
+
+        // dotnet ef builds the host only to find a DbContext and never starts the transport.
+        if (!EF.IsDesignTime)
+            ValidateTransportConfiguration(options);
 
         // Must run before anything below reads options.Assemblies (MessageTypeRegistry,
         // DiscoverHandlers here, and OutboxDispatcher's own allowlist scan once resolved from
@@ -128,9 +131,12 @@ public static class ServiceCollectionExtensions
 
         var handlerRegistrations = DiscoverHandlers(options.Assemblies);
 
+        // The host's generated AddModulusHandlers registers the same handlers, and a second registration
+        // would run each one twice per event.
         foreach (var registration in handlerRegistrations)
         {
-            services.AddScoped(registration.HandlerInterface, registration.HandlerImplementation);
+            services.TryAddEnumerable(
+                ServiceDescriptor.Scoped(registration.HandlerInterface, registration.HandlerImplementation));
         }
 
         var subscriptions = handlerRegistrations

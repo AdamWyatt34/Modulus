@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- The outbox health check counts every outbox even when one fails, and names each outbox that failed. Previously it stopped at the first failure, which hid the modules after it.
+- `modulus doctor` no longer warns about a missing `UseModulusMessagingMigrationsAsync()` call when `Program.cs` registers a module outbox or inbox with `AddModulusOutbox<TContext>` or `AddModulusInbox<TContext>`.
+- An integration event handler runs once per delivery when the host calls both `AddModulusHandlers()` and `AddModulusMessaging`. Previously a handler without an inbox ran twice.
+- `AddModulusMessaging` no longer requires a broker connection while `dotnet ef` runs. Previously `modulus add-migration` failed with `ConnectionString is required` when a broker transport was selected and its connection string was empty.
+- `modulus add-entity` leaves nullable properties optional. Previously `Email:string?` became a `NOT NULL` column.
+- `modulus add-event` recommends `IModuleOutbox<THandler>.Add`. Previously it recommended `IMessageBus.Publish`, which skips the outbox.
+- New solutions read `DateTime` values back as UTC, so the API returns them with a `Z`. Existing solutions can [add the converter](docs/architecture/building-blocks.md#utcdatetimeconverter). It needs no migration.
+- New solutions answer a malformed request with 400 in Development, as they already did in other environments. Previously `GlobalExceptionHandler` turned it into a 500. Existing solutions can copy the `BadHttpRequestException` branch from the [current template](src/Modulus.Templates/templates/init/host/Middleware/GlobalExceptionHandler.cs.template).
+
 ## [5.0.0] - 2026-12-29
 
 Coordinated release of all ten packages at 5.0.0. Adds .NET 11 builds, retires .NET 8, and gives each module its own outbox and inbox.

@@ -1,0 +1,11 @@
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+
+namespace {{RootNamespace}}.BuildingBlocks.Infrastructure.Persistence;
+
+/// <summary>
+/// SQL Server does not store <see cref="DateTime.Kind"/>, so without this a UTC date is read back as unspecified
+/// and serialized without its "Z". Use <see cref="DateOnly"/> for calendar dates.
+/// </summary>
+public sealed class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
+    value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value,
+    value => DateTime.SpecifyKind(value, DateTimeKind.Utc));

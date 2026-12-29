@@ -1,195 +1,103 @@
 ---
 name: moduluskit
-description: Builds .NET modular monoliths with the ModulusKit NuGet packages — custom CQRS mediator with the Result pattern, event-driven messaging with transactional outbox/inbox, source-generated handler registration, and the modulus CLI. Use when installing or consuming ModulusKit.* packages, writing commands/queries/handlers that return Result, wiring integration events across modules, or scaffolding solutions and modules with the modulus tool.
+description: Guides work in .NET solutions built on ModulusKit, the modular monolith packages and the modulus CLI. Use when a repo references ModulusKit.* packages or was created with modulus init, and the task is to add or change a module, entity, command, query, endpoint, integration event, consumer, migration, test or React page, or to configure, upgrade or debug ModulusKit. Also use when creating a new modular monolith with ModulusKit.
 ---
 
 # ModulusKit
 
-A NuGet library ecosystem (ten packages, one coordinated version) for building .NET modular monoliths with a custom CQRS mediator, event-driven messaging with transactional outbox/inbox, and compile-time handler registration. No MediatR, no MassTransit.
+ModulusKit is a set of NuGet packages and a CLI (`modulus`) for .NET modular monoliths. It has its own mediator, its own messaging layer and source generators for registration. It does not use MediatR or MassTransit, and code written for those libraries will not compile here.
 
-## Packages
+This skill describes version **5.0**. The examples use a solution named `Shop` with the modules `Orders` and `Loyalty`.
 
-| Package | Install | Purpose |
-|---------|---------|---------|
-| `ModulusKit.Mediator.Abstractions` | `dotnet add package ModulusKit.Mediator.Abstractions` | `ICommand`, `IQuery`, `Result`, `Error`, `IUnitOfWork` |
-| `ModulusKit.Mediator` | `dotnet add package ModulusKit.Mediator` | `AddModulusMediator()`, pipeline behaviors |
-| `ModulusKit.Messaging.Abstractions` | `dotnet add package ModulusKit.Messaging.Abstractions` | `IIntegrationEvent`, `IMessageBus`, `IOutboxStore` |
-| `ModulusKit.Messaging` | `dotnet add package ModulusKit.Messaging` | In-house transport layer, in-memory transport, outbox/inbox, health checks, metrics |
-| `ModulusKit.Messaging.RabbitMq` | `dotnet add package ModulusKit.Messaging.RabbitMq` | RabbitMQ transport — `AddModulusRabbitMqTransport()` |
-| `ModulusKit.Messaging.AzureServiceBus` | `dotnet add package ModulusKit.Messaging.AzureServiceBus` | Azure Service Bus transport — `AddModulusAzureServiceBusTransport()` |
-| `ModulusKit.Generators` | `dotnet add package ModulusKit.Generators` | Source-generated `AddModulusHandlers()`, `AddAllModules()`, `MapAllModuleEndpoints()` |
-| `ModulusKit.Analyzers` | `dotnet add package ModulusKit.Analyzers` | Compile-time rules MOD001–MOD005 |
-| `ModulusKit.Cli` | `dotnet tool install -g ModulusKit.Cli` | `modulus init`, `add-module`, `doctor`, `dlq`, etc. |
-| `ModulusKit.Testing` | `dotnet add package ModulusKit.Testing` | `ModulusMessagingTestHarness`, `TestMessageTransport`, `AddModulusTestTransport()`, outbox/inbox test queries |
+## Before you change anything
 
-All ten ship at one aligned version; `modulus upgrade` bumps every pin and `modulus doctor` warns on version skew.
+1. Read the `ModulusKit.*` versions in `Directory.Packages.props`. On 4.x, read [upgrading](references/upgrading.md) first: `IModuleOutbox`, `AddModulusOutbox<TContext>` and `AddModulusInbox<TContext>` do not exist there.
+2. Run `modulus version`. If the command is missing, run `dotnet tool install --global ModulusKit.Cli`. Keep the CLI on the same version as the packages.
+3. Run `modulus list-modules`, `list-entities`, `list-events` and `list-consumers` to see what exists. Each accepts `--json`.
+4. Follow the repo's own code when it differs from this skill. Teams change the scaffold.
 
-Since 5.0 the seven runtime library packages multi-target `net10.0;net11.0`. Version 4.3.0 is the last release with a `net8.0` build. The `modulus` CLI and the solutions it scaffolds require the .NET 10 SDK; the analyzers/generators are `netstandard2.0` and run anywhere the compiler does.
+## Where things live
 
-## Quick Start — Mediator (CQRS + Result Pattern)
+Project names have no solution prefix (`Orders.Domain`). Namespaces do (`Shop.Orders.Domain`).
 
-### 1. Install packages
-
-```xml
-<PackageReference Include="ModulusKit.Mediator.Abstractions" />
-<PackageReference Include="ModulusKit.Mediator" />
-<PackageReference Include="ModulusKit.Generators" />
+```text
+src/
+  BuildingBlocks.{Domain,Application,Infrastructure,Integration}/   shared base classes
+  Shop.WebApi/                    host: Program.cs, appsettings.json
+  Modules/Orders/
+    src/
+      Orders.Domain/              Entities/, Repositories/ (interfaces), Identifiers/
+      Orders.Application/         Commands/<Name>/, Queries/<Name>/, Data/IQueryDb.cs
+      Orders.Infrastructure/      OrdersModule.cs, Persistence/, IntegrationEventHandlers/
+      Orders.Integration/         IntegrationEvents/, the only project other modules may reference
+      Orders.Api/                 Endpoints/
+    tests/Orders.Tests.{Unit,Integration,Architecture}/
+tests/Shop.Tests.{Architecture,Integration,Common}/   for tests that cover several modules
+openapi/                          one generated contract per module, committed
+aspire/                           only with --aspire
+web/                              only with --web or add-web
 ```
 
-### 2. Define a command
+## Use the CLI to create files
 
-```csharp
-using Modulus.Mediator.Abstractions;
+The CLI puts files, namespaces and project references where the generators and architecture tests expect them. Scaffold first, then edit the result. Add `--dry-run` to preview.
 
-namespace MyApp.Orders;
+| Task | Command |
+|---|---|
+| New solution | `modulus init Shop --aspire --transport rabbitmq` |
+| New module | `modulus add-module Orders` |
+| Aggregate with repository | `modulus add-entity Order --module Orders --aggregate --properties "CustomerId:Guid,Total:decimal"` |
+| Command, handler, validator | `modulus add-command PlaceOrder --module Orders --result-type Guid` |
+| Query and handler | `modulus add-query GetOrderById --module Orders --result-type OrderDto` |
+| Endpoint | `modulus add-endpoint PlaceOrderEndpoint --module Orders --method POST --command PlaceOrder --result-type Guid` |
+| Integration event | `modulus add-event OrderPlaced --module Orders --properties "OrderId:Guid,CustomerId:Guid,Total:decimal"` |
+| Consumer in another module | `modulus add-consumer OrderPlaced --module Loyalty` |
+| Migration | `modulus add-migration AddOrders --module Orders` |
+| React frontend | `modulus add-web` |
+| Check the solution | `modulus doctor` |
 
-// Command with no return value
-public record PlaceOrderCommand(Guid CustomerId, List<OrderItem> Items) : ICommand;
+The [CLI reference](references/cli.md) lists every option and what each command leaves for you to do by hand.
 
-// Command with a return value
-public record CreateProductCommand(string Name, decimal Price) : ICommand<Guid>;
-```
+## Rules
 
-### 3. Implement the handler
+- **Handlers return `Result` or `Result<T>`.** Return `Error.NotFound(...)`, `Error.Conflict(...)` and so on for expected failures. Do not throw for them.
+- **Do not call `SaveChangesAsync` in a command handler.** `UnitOfWorkBehavior` saves the module's context after the handler returns success, and saves nothing after a failure.
+- **Outside a command, save yourself.** Integration event handlers and background services must call `SaveChangesAsync` on the module's context.
+- **Modules reference each other only through `*.Integration` projects.** Analyzer MOD001 fails the build otherwise. Share data with events, not with another module's `DbContext` or repository.
+- **Publish integration events with `IModuleOutbox<THandler>.Add`.** The event is stored in the same transaction as the business data. `IMessageBus.Publish` sends at once and can announce a change that is never saved. The 5.0.0 CLI's `add-event` hint names `IMessageBus`; ignore it.
+- **Write event consumers so a second run is harmless.** Delivery is at least once. The inbox skips repeats, but a crash between the handler's commit and the inbox record runs the handler again.
+- **Do not inject a `DbContext` into Application code.** Use repositories for writes and `IQueryDb` for reads.
+- **Do not register handlers or validators by hand.** `AddModulusHandlers()` in the host finds every `public`, non-generic handler and validator in the referenced projects. Repositories and other services do need registering, in `<Module>Module.cs`.
+- **Map endpoints relative to the module's group.** `"/"` in the Orders module is `/api/orders`.
+- **Guard startup work.** `dotnet build` starts the host to write `openapi/*.json`. Put migrations, seeding and required-setting checks inside `if (!ModuleOpenApiExtensions.IsGeneratingDocuments)`.
+- **Package versions go in `Directory.Packages.props`**, never in a `.csproj`.
 
-```csharp
-using Modulus.Mediator.Abstractions;
+## Adding a feature
 
-namespace MyApp.Orders;
+1. Scaffold the entity, command or query, and endpoint.
+2. Give the command its properties, then write the validator and handler.
+3. Register new repositories in `<Module>Module.cs`.
+4. Bind the request body or route values in the endpoint.
+5. If the model changed, run `modulus add-migration <Name> --module <Module>` and read the generated migration.
+6. Replace the generated tests. Most expect `NotImplementedException`. A command without a result type gets a handler that returns success and a test that passes, so check that you wrote it.
+7. Run `dotnet build`, `dotnet test` and `modulus doctor`. Commit the changed files in `openapi/`.
+8. With a frontend, run `npm run codegen` and `npm run verify` in `web/`.
 
-public sealed class PlaceOrderCommandHandler(IOrderRepository repo)
-    : ICommandHandler<PlaceOrderCommand>
-{
-    public async Task<Result> Handle(PlaceOrderCommand command, CancellationToken ct)
-    {
-        if (command.Items.Count == 0)
-            return Error.Validation("Orders.EmptyItems", "Order must have at least one item.");
+Integration tests start SQL Server in Docker. Without Docker, run the unit and architecture projects on their own and say that you skipped the rest.
 
-        var order = Order.Create(command.CustomerId, command.Items);
-        await repo.AddAsync(order, ct);
+## References
 
-        return Result.Success();
-    }
-}
-```
+Read the one that matches the task.
 
-### 4. Register in DI
+| File | Read it when you |
+|---|---|
+| [application](references/application.md) | write commands, queries, validators, endpoints, domain events, streams or pipeline behaviors |
+| [persistence](references/persistence.md) | work on entities, typed IDs, repositories, `IQueryDb`, contexts or migrations |
+| [messaging](references/messaging.md) | publish or consume events, turn messaging on, choose a broker, or handle failed messages |
+| [testing](references/testing.md) | write unit, messaging, integration or architecture tests |
+| [cli](references/cli.md) | need a command's options, or what it does not do |
+| [frontend](references/frontend.md) | touch `openapi/` or `web/` |
+| [upgrading](references/upgrading.md) | change ModulusKit or .NET versions, or work in a 4.x solution |
+| [troubleshooting](references/troubleshooting.md) | hit a build error, a `MOD` or `MODGEN` diagnostic, or wrong behavior at runtime |
 
-```csharp
-// Program.cs — AddModulusMediator registers zero behaviors; every behavior is opt-in,
-// and registration order = execution order (first = outermost).
-builder.Services.AddModulusMediator();
-builder.Services.AddModulusHandlers();  // source-generated — discovers all handlers automatically
-builder.Services.AddPipelineBehavior(typeof(UnhandledExceptionBehavior<,>));
-builder.Services.AddPipelineBehavior(typeof(LoggingBehavior<,>));
-builder.Services.AddPipelineBehavior(typeof(ValidationBehavior<,>));
-builder.Services.AddPipelineBehavior(typeof(UnitOfWorkBehavior<,>));  // commits IUnitOfWork after successful commands
-```
-
-### 5. Dispatch from an endpoint
-
-```csharp
-app.MapPost("/orders", async (PlaceOrderCommand cmd, IMediator mediator, CancellationToken ct) =>
-{
-    var result = await mediator.Send(cmd, ct);
-    return result.Match(
-        () => Results.Created(),
-        failure => Results.Problem(failure.Errors.First().Description));
-});
-```
-
-`IMediator` members: `Send(ICommand)`, `Send<TResult>(ICommand<TResult>)`, `Query<TResult>(IQuery<TResult>)`, `Stream<TResult>(IStreamQuery<TResult>)`, `Publish<TEvent>` (domain events, in-process only; dispatch strategy configurable since 4.0 via `AddModulusMediator(o => o.PublishStrategy = ...)` — Sequential default / Parallel / StopOnFirstFailure).
-
-## Quick Start — Messaging (Integration Events)
-
-### 1. Install packages
-
-```xml
-<PackageReference Include="ModulusKit.Messaging.Abstractions" />
-<PackageReference Include="ModulusKit.Messaging" />
-<!-- Plus ONE broker transport package for production (in-memory needs none): -->
-<PackageReference Include="ModulusKit.Messaging.RabbitMq" />
-```
-
-### 2. Define an integration event — inherit the record base class
-
-```csharp
-using Modulus.Messaging.Abstractions;
-
-namespace MyApp.Orders.IntegrationEvents;
-
-// IntegrationEvent supplies EventId, OccurredOn, and CorrelationId with defaults
-public sealed record OrderPlacedEvent(Guid OrderId, Guid CustomerId, decimal Total)
-    : IntegrationEvent;
-```
-
-### 3. Publish via the outbox
-
-```csharp
-public sealed class PlaceOrderCommandHandler(IOrderRepository repo, IModuleOutbox<PlaceOrderCommandHandler> outbox)
-    : ICommandHandler<PlaceOrderCommand>
-{
-    public async Task<Result> Handle(PlaceOrderCommand command, CancellationToken ct)
-    {
-        var order = Order.Create(command.CustomerId, command.Items);
-        await repo.AddAsync(order, ct);
-
-        // Stored in the database, not sent to the broker — reliable delivery guaranteed.
-        // Committed rows wake the outbox processor immediately (change notification);
-        // polling remains only as a fallback sweep.
-        outbox.Add(new OrderPlacedEvent(order.Id, command.CustomerId, order.Total));
-
-        return Result.Success();
-    }
-}
-```
-
-### 4. Handle in another module
-
-```csharp
-using Modulus.Messaging.Abstractions;
-
-namespace MyApp.Loyalty;
-
-public sealed class OrderPlacedEventHandler(ILoyaltyService loyalty)
-    : IIntegrationEventHandler<OrderPlacedEvent>
-{
-    public async Task Handle(OrderPlacedEvent @event, CancellationToken ct)
-    {
-        await loyalty.AwardPointsAsync(@event.CustomerId, @event.Total, ct);
-    }
-}
-```
-
-### 5. Register messaging
-
-```csharp
-builder.Services.AddModulusRabbitMqTransport();   // broker transports need one extra call
-builder.Services.AddModulusMessaging(builder.Configuration, options =>  // binds the "Messaging" section first
-{
-    options.Transport = Transport.RabbitMq;  // or InMemory, AzureServiceBus
-    options.ConnectionString = builder.Configuration.GetConnectionString("RabbitMq");
-    options.Assemblies.Add(typeof(OrderPlacedEvent).Assembly);
-    options.Assemblies.Add(typeof(OrderPlacedEventHandler).Assembly);
-});
-builder.Services.AddModulusOutbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly,
-    global::Shop.Orders.Integration.AssemblyReference.Assembly);
-builder.Services.AddModulusInbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly);
-builder.Services.AddHealthChecks().AddModulusMessaging();  // broker + outbox backlog checks, tagged "ready"
-```
-
-## Key Concepts
-
-| Concept | Interface | Returns | Pipeline |
-|---------|-----------|---------|----------|
-| Command (no value) | `ICommand` / `ICommandHandler<T>` | `Task<Result>` | Yes |
-| Command (with value) | `ICommand<TResult>` / `ICommandHandler<T, TResult>` | `Task<Result<TResult>>` | Yes |
-| Query | `IQuery<TResult>` / `IQueryHandler<T, TResult>` | `Task<Result<TResult>>` | Yes |
-| Stream query | `IStreamQuery<TResult>` / `IStreamQueryHandler<T, TResult>` | `IAsyncEnumerable<TResult>` | No (bypasses) |
-| Domain event | `IDomainEvent` / `IDomainEventHandler<T>` | `Task` | No |
-| Integration event | `IntegrationEvent` record / `IIntegrationEventHandler<T>` | `Task` | No |
-
-## See Also
-
-- [patterns](references/patterns.md) — Result pattern, error types, pipeline behaviors, outbox/inbox mechanics, immediate dispatch, health checks, metrics, analyzers, anti-patterns
-- [workflows](references/workflows.md) — CLI command reference, adding commands/queries/events end-to-end, DI registration checklist, testing conventions, troubleshooting
+Full documentation: <https://adamwyatt34.github.io/Modulus/>

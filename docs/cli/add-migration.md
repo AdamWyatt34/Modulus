@@ -44,6 +44,7 @@ The module's Infrastructure project owns the context, so the migration lands the
 
 - **Only the write context gets migrations.** The scaffolded `{Module}ReadOnlyDbContext` maps the identical model for no-tracking queries — never generate migrations for it.
 - **Messaging tables appear in module migrations.** Each module owns its outbox and inbox tables in its own schema, and the module's migrations create them. `UseModulusMessagingMigrationsAsync` migrates only a standalone `OutboxDbContext` or `InboxDbContext` (see the [messaging migrations guide](https://github.com/adamwyatt34/Modulus/blob/main/src/Modulus.Messaging/Migrations/README.md)).
+- **No broker is needed.** `AddModulusMessaging` skips its connection check while `dotnet ef` runs, so the messaging connection string can be empty.
 - **Applying migrations** is your choice of `context.Database.MigrateAsync()` at startup or `dotnet ef database update` with the same `--project`/`--startup-project` pair.
 
 In hosts with per-module OpenAPI documents, [guard startup migrations](/getting-started/first-solution#openapi-documents) so `dotnet build` leaves the database alone.

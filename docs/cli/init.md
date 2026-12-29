@@ -62,7 +62,7 @@ EShop/
 │   │   ├── Pagination/            # PaginationQuery, PagedResult<T>
 │   │   └── DependencyInjection/   # AddApplicationServices
 │   ├── BuildingBlocks.Infrastructure/
-│   │   ├── Persistence/           # BaseDbContext, EfRepository, AuditableEntityInterceptor
+│   │   ├── Persistence/           # BaseDbContext, EfRepository, AuditableEntityInterceptor, UtcDateTimeConverter
 │   │   ├── Endpoints/             # IEndpoint, ApiResults
 │   │   ├── OpenApi/               # ModuleOpenApiExtensions
 │   │   ├── Registration/          # IModuleRegistration

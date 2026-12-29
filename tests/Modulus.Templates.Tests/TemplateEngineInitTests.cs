@@ -70,6 +70,27 @@ public class TemplateEngineInitTests
     }
 
     [Fact]
+    public void GenerateInit_BaseDbContext_ReadsDatesAsUtc()
+    {
+        var outputs = new TemplateEngine().GenerateInit(CreateOptions());
+
+        outputs.Single(o => o.RelativePath.EndsWith("/BaseDbContext.cs")).Content
+            .ShouldContain("configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();");
+        outputs.ShouldContain(o =>
+            o.RelativePath == "src/BuildingBlocks.Infrastructure/Persistence/UtcDateTimeConverter.cs");
+    }
+
+    [Fact]
+    public void GenerateInit_GlobalExceptionHandler_KeepsTheStatusOfBadRequests()
+    {
+        var outputs = new TemplateEngine().GenerateInit(CreateOptions());
+
+        var handler = outputs.Single(o => o.RelativePath.EndsWith("/GlobalExceptionHandler.cs")).Content;
+        handler.ShouldContain("exception is BadHttpRequestException badRequest");
+        handler.ShouldContain("httpContext.Response.StatusCode = badRequest.StatusCode;");
+    }
+
+    [Fact]
     public void GenerateInit_HostProgram_ExplainsImmediateOutboxDispatch()
     {
         var engine = new TemplateEngine();

@@ -87,6 +87,16 @@ To remove Modulus:
 dotnet tool uninstall --global ModulusKit.Cli
 ```
 
+## AI Coding Agents (optional)
+
+The Modulus repository includes a skill that teaches coding agents such as Claude Code how to work in a ModulusKit solution. It covers the CLI, handlers, persistence, messaging, tests, the frontend and upgrades. Install it from your solution's root:
+
+```bash
+npx skills add adamwyatt34/Modulus --skill moduluskit
+```
+
+The installer needs Node.js and asks which agents to install the skill for. To install it by hand, copy the [`moduluskit` folder](https://github.com/adamwyatt34/Modulus/tree/main/.claude/skills/moduluskit) to `.claude/skills/` in your solution. Commit the folder so your whole team gets it, and install it again after you upgrade ModulusKit.
+
 ## NuGet Packages
 
 Modulus ships as a CLI tool plus a set of companion library packages. The CLI automatically references the correct packages when scaffolding a solution, so you do not need to install them manually.

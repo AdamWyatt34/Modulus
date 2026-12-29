@@ -46,8 +46,11 @@ This registers two checks, both tagged `ready` and `messaging`:
 
 The thresholds apply to `pending`, the total across the default and module outboxes. Each
 module also reports `pending:<context name>`, for example `pending:OrdersDbContext`.
-A failed count names the outbox and returns the configured failure status. Never register
-two contexts for the same physical table. Its rows would count twice.
+Never register two contexts for the same physical table. Its rows would count twice.
+
+One failing outbox does not hide the others. The check returns the configured failure status,
+names every outbox it could not count, and still reports `pending:<context name>` for the rest.
+It leaves out the `pending` total, which would be incomplete.
 
 The scaffolded host's `/readyz` endpoint already filters on the `ready` tag, so these checks gate readiness automatically.
 
