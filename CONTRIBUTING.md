@@ -38,6 +38,8 @@ Each of the ten `ModulusKit.*` packages is versioned independently by [MinVer](h
 | `analyzers-v`          | `ModulusKit.Analyzers`                   |
 | `testing-v`            | `ModulusKit.Testing`                     |
 
+You can release a library on its own only if each ModulusKit package it depends on has a release tag on the same commit.
+
 To ship a new version of, for example, the CLI:
 
 ```powershell
@@ -54,11 +56,13 @@ The scaffolded `Directory.Packages.props` pins **all ten** `ModulusKit.*` packag
 ```powershell
 # Push each tag individually — a batched push of more than three tags emits no push
 # events, so GitHub starts no publish runs (see the release checklist below).
-foreach ($prefix in 'cli-v','mediator-v','mediator-abs-v','messaging-v','messaging-abs-v','messaging-rabbitmq-v','messaging-asb-v','generators-v','analyzers-v','testing-v') {
+foreach ($prefix in 'mediator-abs-v','messaging-abs-v','mediator-v','messaging-v','messaging-rabbitmq-v','messaging-asb-v','testing-v','generators-v','analyzers-v','cli-v') {
   git tag "${prefix}2.0.0"
   git push origin "${prefix}2.0.0"
 }
 ```
+
+Tag dependencies first because packing a stable package while a dependency is still a prerelease fails the run with NU5104.
 
 If you publish a library at a different version than the CLI, users can pin a known-good library set with `modulus init Sample --modulus-kit-version 1.2.4`, and move existing solutions with `modulus upgrade --version <x>`.
 
@@ -69,7 +73,7 @@ If you publish a library at a different version than the CLI, users can pin a kn
 3. Tag all ten prefixes at the release version from that green SHA and push the tags (each tag triggers a `publish` run for its package; `--skip-duplicate` makes partial re-runs safe). **Always tag the explicit SHA** (`git tag "${prefix}<x>" <green-sha>`), never bare `git tag` against whatever HEAD happens to be — the publish workflow checks out the tag's commit and MinVer stamps the tag's version onto *that* tree, so a tag on a stale checkout ships old code under a new version number. **Push the tags one `git push` at a time** — GitHub emits no push events (and therefore starts no workflow runs) when a single push contains more than three tags, so a batched `git push origin tag1 … tag10` uploads the tags but silently publishes nothing. If that happens, delete the remote tags and re-push them individually.
 4. Verify all ten publish runs succeeded and the packages are indexed on nuget.org (indexing can lag ~15 minutes).
 5. Smoke on a clean machine/directory (no `MODULUS_E2E_*` env vars): `dotnet tool install -g ModulusKit.Cli --version <x>`, `modulus init Smoke`, `dotnet build`, `modulus doctor`.
-6. Post-release hygiene bumps (one follow-up PR): set `PackageValidationBaselineVersion` in `Directory.Build.targets` to the version just released, so the next cycle's pack validates against it; promote each project's `PublicAPI.Unshipped.txt` entries into `PublicAPI.Shipped.txt` (leaving Unshipped with only the `#nullable enable` header); and if this was a brand-new package's first release, delete its `NoPackageBaseline` property so it joins baseline validation.
+6. Post-release hygiene bumps (one follow-up PR): set `PackageValidationBaselineVersion` in `Directory.Build.targets` to the version just released, so the next cycle's pack validates against it; promote each project's `PublicAPI.Unshipped.txt` entries into `PublicAPI.Shipped.txt` (leaving Unshipped with only the `#nullable enable` header); and if this was a brand-new package's first release, delete its `NoPackageBaseline` property so it joins baseline validation. When the baseline reaches 5.0.0, delete `CompatibilitySuppressions.xml` and its `ApiCompatSuppressionFile` item in `Directory.Build.targets`. Pack fails on an unused suppression.
 
 ### NuGet publishing credentials
 

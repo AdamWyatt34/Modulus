@@ -6,7 +6,8 @@ Thank you for your interest in contributing to Modulus. This guide covers everyt
 
 ### Required
 
-- **.NET 10 SDK** -- [Download](https://dotnet.microsoft.com/download/dotnet/10.0). Verify with `dotnet --version`.
+- [**.NET 11 SDK**](https://dotnet.microsoft.com/download/dotnet/11.0) to build the repository.
+- [**.NET 10 SDK**](https://dotnet.microsoft.com/download/dotnet/10.0) to run the `net10.0` tests and build the solutions scaffolded by the E2E tests.
 - **Git** -- [Download](https://git-scm.com/downloads).
 
 ### Optional

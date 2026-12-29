@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [5.0.0] - 2026-12-29
+
+Coordinated release of all ten packages at 5.0.0. Adds .NET 11 builds, retires .NET 8, and gives each module its own outbox and inbox.
+
+### Action required
+
+- **Existing scaffolds** must [migrate each module and inspect unsent rows](docs/messaging/outbox-pattern.md#solutions-scaffolded-before-500) before enabling module dispatch. Inbox history stays in the old table, so redeliveries can run handlers again.
+- **.NET 8** projects must stay on 4.3.0, the last release with a `net8.0` build. It receives no further fixes. Use `modulus upgrade --version 4.3.0`. A bare `modulus upgrade` selects 5.0.0, and restore then fails.
+- **.NET 11** projects must upgrade every EF Core package to 11.x, providers included. The `net11.0` builds of `ModulusKit.Messaging`, `ModulusKit.Messaging.RabbitMq`, `ModulusKit.Messaging.AzureServiceBus` and `ModulusKit.Testing` depend on EF Core 11.0.1. A 10.x provider can restore alongside EF Core 11 without an error unless the project also references `Microsoft.EntityFrameworkCore` 10.x directly.
+
+### Added
+
+- `IModuleOutbox<TPublisher>.Add` queues events for the module's next save. `AddModulusOutbox<TContext>` and `AddModulusInbox<TContext>` register each module's own tables.
+- All `modulus outbox` commands and `modulus inbox purge` accept `--schema` for SQL Server.
+- `OutboxTestQueries` and `InboxTestQueries` accept a module context as a generic type argument.
+
+### Changed
+
+- `UseModulusMessagingMigrationsAsync` skips registered contexts without migrations on both frameworks. EF Core 11 throws if asked to migrate such a context. On .NET 10 the helper avoids creating an otherwise empty database.
+- The seven runtime libraries target `net10.0` and `net11.0`. The `net8.0` build is removed. EF Core and `Microsoft.Extensions.*` dependencies start at 11.0.1 for `net11.0` and remain at 10.0.16 for `net10.0`.
+- Building the repository requires the .NET 11 SDK.
+
+### Fixed
+
+- The processor dispatches events saved in scaffolded module outboxes. Previously those rows were never sent because it read only the standalone table. The `ToTable("OutboxMessages")` call that the 4.x guide advised did not change that, because it names no schema.
+- CI treats warnings as errors. The vulnerability scans still decide which package advisories fail the build.
+- `ModulusKit.Analyzers` and `ModulusKit.Generators` no longer declare an empty `netstandard2.0` dependency group.
+
 ## [4.3.0] - 2026-12-28
 
 Coordinated release of all ten packages at 4.3.0. Adds an optional React frontend to scaffolded solutions. Solutions created without `--web` are the same as before, and the libraries have no API or behavior changes.
@@ -250,6 +278,7 @@ Coordinated release of all nine packages at 2.0.0 — the scaffolded `Directory.
   - Entity Framework Core outbox implementation (`EfOutboxStore`)
   - Automatic handler discovery and consumer adapter registration
 
+[5.0.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.3.0...messaging-v5.0.0
 [4.3.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.2.0...messaging-v4.3.0
 [4.2.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.1.0...messaging-v4.2.0
 [4.1.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.0.0...messaging-v4.1.0
