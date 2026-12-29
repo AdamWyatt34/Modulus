@@ -20,7 +20,7 @@
    dotnet add package Microsoft.EntityFrameworkCore.Design
    ```
 
-2. Wire the contexts in `Program.cs`:
+2. Wire the contexts in `Program.cs`. Point `MigrationsAssembly` at the host project in both the registrations and design-time factories. Otherwise EF Core looks for migrations in `Modulus.Messaging`.
 
    ```csharp
    builder.Services.AddModulusMessaging(o =>
@@ -31,9 +31,11 @@
    });
 
    builder.Services.AddModulusOutbox(o =>
-       o.UseSqlServer(builder.Configuration.GetConnectionString("Messaging")));
+       o.UseSqlServer(builder.Configuration.GetConnectionString("Messaging"),
+           b => b.MigrationsAssembly(typeof(Program).Assembly.GetName().Name)));
    builder.Services.AddModulusInbox(o =>
-       o.UseSqlServer(builder.Configuration.GetConnectionString("Messaging")));
+       o.UseSqlServer(builder.Configuration.GetConnectionString("Messaging"),
+           b => b.MigrationsAssembly(typeof(Program).Assembly.GetName().Name)));
    ```
 
 3. Add an `IDesignTimeDbContextFactory<T>` for each context so `dotnet ef` can construct them:
@@ -45,7 +47,8 @@
        public OutboxDbContext CreateDbContext(string[] args)
        {
            var options = new DbContextOptionsBuilder<OutboxDbContext>()
-               .UseSqlServer("Server=(localdb)\\mssqllocaldb;Database=Messaging;")
+               .UseSqlServer("Server=(localdb)\\mssqllocaldb;Database=Messaging;",
+                   b => b.MigrationsAssembly(typeof(Program).Assembly.GetName().Name))
                .Options;
            return new OutboxDbContext(options);
        }
@@ -59,8 +62,7 @@
    dotnet ef migrations add InitialInbox  --context InboxDbContext  --output-dir Migrations/Inbox
    ```
 
-5. Apply them at startup with the bundled helper. It is safe to call regardless of whether the
-   contexts are registered — it silently no-ops when they are not:
+5. Apply migrations at startup. The helper skips unregistered contexts and contexts without migrations. If your application context owns the outbox table, apply its migrations separately.
 
    ```csharp
    var app = builder.Build();

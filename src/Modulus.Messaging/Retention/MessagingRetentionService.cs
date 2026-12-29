@@ -3,6 +3,8 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Modulus.Messaging.Abstractions;
 using Modulus.Messaging.Diagnostics;
+using Modulus.Messaging.Inbox;
+using Modulus.Messaging.Outbox;
 
 namespace Modulus.Messaging.Retention;
 
@@ -21,8 +23,8 @@ internal sealed class MessagingRetentionService(
     MessagingOptions options,
     MessagingMetrics metrics) : BackgroundService
 {
-    private bool _outboxUnavailable;
-    private bool _inboxUnavailable;
+    private readonly HashSet<Type> _unavailableOutboxes = [];
+    private readonly HashSet<Type> _unavailableInboxes = [];
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -45,24 +47,41 @@ internal sealed class MessagingRetentionService(
 
     internal async Task SweepAsync(CancellationToken cancellationToken)
     {
-        if (!_outboxUnavailable)
+        using var registrations = scopeFactory.CreateScope();
+        var outboxes = ModuleOutboxRegistration.All(registrations.ServiceProvider).ToArray();
+        foreach (var module in outboxes)
         {
-            _outboxUnavailable = !await TryPurgeAsync(
-                "outbox",
+            var context = module?.Context ?? typeof(OutboxDbContext);
+            if (_unavailableOutboxes.Contains(context))
+                continue;
+
+            var available = await TryPurgeAsync<IOutboxAdminStore>(
+                module is null ? "outbox" : $"outbox {module.Name}",
                 DateTime.UtcNow - options.Retention.ProcessedOutboxAge,
-                static provider => provider.GetService<IOutboxAdminStore>(),
+                provider => module is null ? provider.GetService<IOutboxAdminStore>()
+                    : new EfOutboxAdminStore(module.Resolve(provider)),
                 static (store, olderThan, batchSize, ct) => store.PurgeProcessedAsync(olderThan, batchSize, ct),
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken, skipMissing: module is null && outboxes.Length > 1).ConfigureAwait(false);
+            if (!available)
+                _unavailableOutboxes.Add(context);
         }
 
-        if (!_inboxUnavailable)
+        var inboxes = registrations.ServiceProvider.GetServices<ModuleInbox>().ToArray();
+        foreach (var module in inboxes.Prepend<ModuleInbox?>(null))
         {
-            _inboxUnavailable = !await TryPurgeAsync(
-                "inbox",
+            var context = module?.Context ?? typeof(InboxDbContext);
+            if (_unavailableInboxes.Contains(context))
+                continue;
+
+            var available = await TryPurgeAsync<IInboxAdminStore>(
+                module is null ? "inbox" : $"inbox {context.Name}",
                 DateTime.UtcNow - options.Retention.InboxAge,
-                static provider => provider.GetService<IInboxAdminStore>(),
+                provider => module is null ? provider.GetService<IInboxAdminStore>()
+                    : new EfInboxAdminStore(module.Resolve(provider)),
                 static (store, olderThan, batchSize, ct) => store.PurgeOldAsync(olderThan, batchSize, ct),
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken, skipMissing: module is null && inboxes.Length > 0).ConfigureAwait(false);
+            if (!available)
+                _unavailableInboxes.Add(context);
         }
     }
 
@@ -78,7 +97,7 @@ internal sealed class MessagingRetentionService(
         DateTime olderThanUtc,
         Func<IServiceProvider, TStore?> resolve,
         Func<TStore, DateTime, int, CancellationToken, Task<int>> purge,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, bool skipMissing = false)
         where TStore : class
     {
         var batchSize = options.Retention.PurgeBatchSize;
@@ -107,6 +126,12 @@ internal sealed class MessagingRetentionService(
                         storeName);
                     return false;
                 }
+
+                if (store is EfOutboxAdminStore { IsConfigured: false })
+                    store = null;
+
+                if (store is null && skipMissing)
+                    return false;
 
                 if (store is null)
                 {

@@ -1,1 +1,3 @@
 #nullable enable
+static Modulus.Messaging.ServiceCollectionExtensions.AddModulusOutbox<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, params System.Reflection.Assembly![]! moduleAssemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static Modulus.Messaging.ServiceCollectionExtensions.AddModulusInbox<TContext>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, params System.Reflection.Assembly![]! handlerAssemblies) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

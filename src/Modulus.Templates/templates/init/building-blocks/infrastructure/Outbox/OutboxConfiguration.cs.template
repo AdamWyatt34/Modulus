@@ -13,6 +13,9 @@ public class OutboxConfiguration : IEntityTypeConfiguration<OutboxMessage>
         builder.Property(e => e.Payload).IsRequired();
         builder.Property(e => e.CreatedAt).IsRequired();
         builder.Property(e => e.ProcessedAt);
-        builder.HasIndex(e => e.ProcessedAt);
+        builder.Property(e => e.TraceParent).HasMaxLength(55);
+        builder.Property(e => e.TraceState).HasMaxLength(512);
+        builder.Property(e => e.ClaimedBy).HasMaxLength(100);
+        builder.HasIndex(e => new { e.ProcessedAt, e.NextAttemptOnUtc, e.ScheduledOnUtc, e.ClaimedUntil, e.CreatedAt });
     }
 }

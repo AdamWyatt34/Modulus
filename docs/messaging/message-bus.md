@@ -148,8 +148,8 @@ public static class OrderEndpoints
 }
 ```
 
-::: tip Prefer publishing from command handlers
-The example above publishes from the endpoint for clarity. In practice, publish integration events from within your command handlers or domain event handlers, so the publish logic is co-located with the business logic and participates in the same unit of work.
+::: tip Prefer the module outbox
+The example above publishes from the endpoint for clarity. `IMessageBus.Publish` takes no part in the unit of work, so a crash after the save loses the event. In a command handler, inject [`IModuleOutbox<T>`](./outbox-pattern#one-outbox-per-module) and call `Add`, so the event commits with the business data.
 :::
 
 ## Error Handling

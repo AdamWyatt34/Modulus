@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Modulus.Cli" />
     <InternalsVisibleTo Include="Modulus.Messaging.Tests" />
     <InternalsVisibleTo Include="Modulus.Messaging.RabbitMq" />
     <InternalsVisibleTo Include="Modulus.Messaging.AzureServiceBus" />

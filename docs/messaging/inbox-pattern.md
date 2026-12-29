@@ -1,6 +1,7 @@
 # Inbox Pattern
 
-The inbox pattern ensures **idempotent message consumption** -- even if the same message is delivered more than once, your handlers process it only once. Modulus provides a built-in inbox implementation that the consumer pipeline applies to every `IIntegrationEventHandler<T>` automatically.
+The inbox records completion per event and handler. A redelivery skips completed handlers and
+retries unfinished work. Each scaffolded module owns its records.
 
 ## The Problem
 
@@ -54,8 +55,8 @@ sequenceDiagram
 
 The `ConsumerDispatcher` follows this logic for each incoming message:
 
-1. **No inbox registered:** If no `IInboxStore` is registered in the DI container, the dispatcher falls through to direct handler execution. The inbox is entirely optional.
-2. **Inbox registered:**
+1. For each handler, look up its module inbox, then the default `IInboxStore`. If neither exists, invoke it directly.
+2. For handlers with an inbox:
    1. **Save the event** to the inbox store (records that this message arrived; the save itself is idempotent).
    2. For **each registered handler**, check `HasBeenProcessed(eventId, handlerName)` -- has this specific handler already completed this specific event?
    3. If **already processed** -- skip that handler.
@@ -158,43 +159,25 @@ The `ConsumerDispatcher` is the consumer pipeline that every transport hands del
 
 **You do not need to create or register anything.** The pipeline is wired by `AddModulusMessaging`.
 
-### Behavior Summary
+### One inbox per module
+
+Scaffolds map `InboxMessage` and `InboxMessageConsumer` in each module's write context.
+The module's migrations create the tables. The host needs no messaging contexts or migrations.
+List consuming Infrastructure assemblies in `MessagingOptions.Assemblies` for handler discovery.
 
 ```csharp
-// Simplified pseudocode of the ConsumerDispatcher's per-message handling
-var handlers = ResolveHandlers(eventType);
-
-// No inbox? Fall through to direct execution
-if (inboxStore is null)
-{
-    foreach (var handler in handlers)
-        await handler.Handle(@event, cancellationToken);
-    return;
-}
-
-// Save the event to the inbox (idempotent)
-await inboxStore.Save(@event, cancellationToken);
-
-foreach (var handler in handlers)
-{
-    // Skip handlers that already completed this event
-    if (await inboxStore.HasBeenProcessed(@event.EventId, handler.Name, cancellationToken))
-        continue;
-
-    // Claim the pair; losing to a live reservation triggers a retry, not an acknowledge
-    if (!await inboxStore.TryReserve(@event.EventId, handler.Name, reservationTimeout, cancellationToken))
-        throw new InboxReservationPendingException(...);
-
-    await handler.Handle(@event, cancellationToken);
-
-    // Mark the reserved pair as completed
-    await inboxStore.MarkConsumerProcessed(@event.EventId, handler.Name, cancellationToken);
-}
+services.AddModulusInbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly);
 ```
 
-::: tip The inbox is optional
-If you do not register an `IInboxStore` in the DI container, the dispatcher delegates to the handlers directly. No deduplication occurs. This lets you opt in to the inbox pattern only when you need it.
-:::
+The handler class selects the inbox. Its assembly must be the context's own assembly or an extra
+assembly in that registration. Each assembly can belong to one inbox. Unclaimed handlers use
+the default `IInboxStore` if present. With module inboxes and no fallback, the dispatcher warns
+once per unclaimed handler type and runs it without deduplication.
+
+Before the first handler for an inbox runs, the dispatcher saves the event in that inbox.
+Reservations and completion use a separate scope so they cannot save or clear handler changes.
+A crash after a handler commits but before completion is recorded can run that handler again.
+See [switching existing solutions](./outbox-pattern#solutions-scaffolded-before-5-0-0) before enabling module inboxes.
 
 ## EfInboxStore
 
@@ -213,16 +196,17 @@ This gives exactly-once execution per handler under concurrent duplicates while 
 
 ## Usage Example
 
-To enable the inbox pattern, register the inbox database context and store:
+For one standalone inbox, register the default context and store in the host.
 
 <!-- verify -->
 ```csharp
 // Registers InboxDbContext and the EF Core inbox store
 builder.Services.AddModulusInbox(o =>
-    o.UseSqlServer(builder.Configuration.GetConnectionString("Database")));
+    o.UseSqlServer(builder.Configuration.GetConnectionString("Database"),
+        b => b.MigrationsAssembly(typeof(Program).Assembly.GetName().Name)));
 ```
 
-That is all. The `ConsumerDispatcher` detects the registered `IInboxStore` and activates deduplication for all handlers automatically.
+Generate migrations for `InboxDbContext` in the host assembly as described in the [migrations guide](https://github.com/adamwyatt34/Modulus/blob/main/src/Modulus.Messaging/Migrations/README.md). The `ConsumerDispatcher` detects the registered `IInboxStore` and uses it for handlers outside module inboxes.
 
 Your handler code does not change at all:
 
@@ -252,7 +236,7 @@ public sealed class ReserveInventoryHandler
 ```
 
 ::: warning Ensure the inbox tables exist
-The `InboxMessage` and `InboxMessageConsumer` tables live in the `InboxDbContext` that ships with the package. Ensure the corresponding tables exist in your database via EF Core migrations (`app.UseModulusMessagingMigrationsAsync()` applies them at startup).
+In the standalone setup, the `InboxMessage` and `InboxMessageConsumer` tables live in the `InboxDbContext` that ships with the package. Ensure the corresponding tables exist in your database via EF Core migrations (`app.UseModulusMessagingMigrationsAsync()` applies them at startup).
 :::
 
 ## Outbox + Inbox: End-to-End Reliability
@@ -274,11 +258,9 @@ flowchart LR
 | Layer | Pattern | Guarantee |
 |---|---|---|
 | **Publisher side** | Outbox | Messages are persisted as rows before publishing and published at least once. Atomic with the domain change when the outbox is [mapped into your application DbContext](./outbox-pattern#transactionality-the-two-configurations). |
-| **Consumer side** | Inbox | Messages are processed exactly once per handler, regardless of how many times they are delivered. |
+| **Consumer side** | Inbox | Redelivery skips handlers with a completed record in their own inbox. |
 
-Together, they provide **effectively exactly-once processing**:
-- The outbox ensures no messages are lost.
-- The inbox ensures no messages are processed more than once.
+Delivery remains at least once. Keep handler side effects idempotent.
 
 ## Retention
 
@@ -302,7 +284,7 @@ One-off cleanup uses [`modulus inbox purge`](/cli/inbox), which previews the row
 
 ## Best Practices
 
-- **Always pair outbox with inbox.** The outbox guarantees at-least-once publishing, which means duplicates will occur. The inbox ensures each handler processes each message only once.
+- **Always pair outbox with inbox.** The outbox guarantees at-least-once publishing, which means duplicates will occur. The inbox suppresses duplicates after completion.
 - **Include inbox tables in your migrations.** The `InboxMessage` and `InboxMessageConsumer` tables must exist in your database. Run EF Core migrations to create them.
 - **Monitor the inbox table.** Like the outbox, the inbox table grows over time. Enable `MessagingOptions.Retention` (see [Retention](#retention)) to age old rows out safely.
 - **Keep handlers idempotent where possible.** Even with the inbox pattern, designing naturally idempotent handlers (e.g., upserts instead of inserts) adds an extra layer of safety.

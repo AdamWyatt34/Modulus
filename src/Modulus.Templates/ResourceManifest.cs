@@ -185,6 +185,8 @@ internal static class ResourceManifest
             = "module/src/{{ModuleName}}.Application/{{ModuleName}}.Application.csproj.template",
         ["Modulus.Templates.templates.module.src.ModuleName.Application.AssemblyReference.cs.template"]
             = "module/src/{{ModuleName}}.Application/AssemblyReference.cs.template",
+        ["Modulus.Templates.templates.module.src.ModuleName.Integration.AssemblyReference.cs.template"]
+            = "module/src/{{ModuleName}}.Integration/AssemblyReference.cs.template",
         ["Modulus.Templates.templates.module.src.ModuleName.Application.Samples.GetSampleQuery.cs.template"]
             = "module/src/{{ModuleName}}.Application/Samples/GetSampleQuery.cs.template",
         ["Modulus.Templates.templates.module.src.ModuleName.Application.Samples.GetSampleQueryHandler.cs.template"]

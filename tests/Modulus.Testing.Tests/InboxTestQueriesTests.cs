@@ -15,6 +15,32 @@ namespace Modulus.Testing.Tests;
 // share one InboxDbContext setup for both concerns.
 public sealed class InboxTestQueriesTests : IDisposable
 {
+    private sealed class ModuleContext(DbContextOptions<ModuleContext> options) : DbContext(options)
+    {
+        public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
+        public DbSet<InboxMessageConsumer> InboxMessageConsumers => Set<InboxMessageConsumer>();
+
+        protected override void OnModelCreating(ModelBuilder modelBuilder)
+            => modelBuilder.Entity<InboxMessageConsumer>().HasKey(row => new { row.InboxMessageId, row.Name });
+    }
+
+    [Fact]
+    public async Task Generic_queries_read_the_module_inbox_and_consumer()
+    {
+        var message = Message(DateTime.UtcNow);
+        await SeedAsync(message, new InboxMessageConsumer
+        {
+            InboxMessageId = message.Id,
+            Name = "Consumer",
+            ReservedOnUtc = DateTime.UtcNow,
+            ProcessedOnUtc = DateTime.UtcNow,
+        });
+        await using var provider = new ServiceCollection()
+            .AddDbContext<ModuleContext>(options => options.UseSqlite(_connection)).BuildServiceProvider();
+        (await provider.GetInboxMessagesAsync<ModuleContext>()).Single().Id.ShouldBe(message.Id);
+        (await provider.HasHandlerProcessedAsync<ModuleContext>(message.Id, "Consumer")).ShouldBeTrue();
+    }
+
     private readonly SqliteConnection _connection;
     private readonly ServiceProvider _provider;
 

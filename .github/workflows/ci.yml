@@ -41,16 +41,11 @@ jobs:
         with:
           fetch-depth: 0  # MinVer + SourceLink need full history
 
-      # Two SDKs, not a matrix: the seven runtime library packages (+ the test suites that cover
-      # them) multi-target net8.0;net10.0, and `dotnet test` below actually executes both TFMs'
-      # test binaries in-process — the net8.0 apphost needs the net8.0 shared runtime installed,
-      # which the SDK install brings with it. Everything else (Cli/Templates/Generators/
-      # Analyzers, and their tests) stays net10.0-only and unaffected.
+      # 10.0.x runs the net10.0 test binaries.
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
-            8.0.x
             10.0.x
             11.0.x
 
@@ -73,8 +68,7 @@ jobs:
       - name: Test (unit)
         run: dotnet test --no-build --configuration Release --verbosity normal --filter "Category!=E2E&Category!=Integration" --collect:"XPlat Code Coverage" --results-directory ./coverage
 
-      # .NET 11 apps load the net10.0 assets, so the same binaries run again on that runtime.
-      # global.json keeps the build itself on the .NET 10 SDK.
+      # The CLI sets RollForward=LatestMajor, so users run its net10.0 build on .NET 11.
       - name: Test (unit, .NET 11 runtime)
         run: dotnet test --no-build --configuration Release --framework net10.0 --filter "Category!=E2E&Category!=Integration" --logger "console;verbosity=normal"
         env:
@@ -90,6 +84,10 @@ jobs:
 
       - name: Pack
         run: dotnet pack --no-build --configuration Release --output ./nupkgs
+
+      - name: Check packed frameworks
+        shell: pwsh
+        run: ./scripts/Test-PackedFrameworks.ps1 -PackageDirectory ./nupkgs
 
       # Include the .snupkg symbol packages: `dotnet nuget push <pkg>.nupkg` only pushes
       # the matching symbols package when it sits next to the .nupkg in the same directory.
@@ -113,14 +111,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Modulus.Messaging.RabbitMq.IntegrationTests multi-targets net8.0;net10.0 too — same
-      # two-SDK rationale as the build job above.
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
-            8.0.x
             10.0.x
+            11.0.x
 
       - name: Restore
         run: dotnet restore
@@ -144,14 +140,12 @@ jobs:
         with:
           fetch-depth: 0
 
-      # Modulus.Messaging.AzureServiceBus.IntegrationTests multi-targets net8.0;net10.0 too —
-      # same two-SDK rationale as the build job above.
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
-            8.0.x
             10.0.x
+            11.0.x
 
       - name: Restore
         run: dotnet restore
@@ -179,16 +173,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      # 8.0.x alongside 10.0.x: the solution-wide `dotnet test` below launches a testhost per
-      # assembly per TFM just to apply the category filter, and the net8.0 testhosts of the
-      # multi-targeted suites need the matching shared runtime even though every E2E test
-      # lives in the net10.0-only Modulus.Cli.IntegrationTests.
+      # 10.0.x runs the net10.0 test binaries and builds the scaffolds.
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
           dotnet-version: |
-            8.0.x
             10.0.x
+            11.0.x
 
       - name: Restore
         run: dotnet restore
@@ -242,7 +233,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Validate docs snippets
         shell: pwsh
@@ -265,7 +256,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Restore sample
         run: dotnet restore samples/SampleApp/SampleApp.slnx

@@ -1,6 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -9,7 +9,6 @@ using Microsoft.Extensions.Logging;
 using Modulus.Messaging.Abstractions;
 using Modulus.Messaging.Diagnostics;
 using Modulus.Messaging.Dispatch;
-using Modulus.Messaging.Internals;
 using Modulus.Messaging.Serialization;
 using Modulus.Messaging.Transports;
 
@@ -48,30 +47,20 @@ internal sealed class OutboxDispatcher(
     // The normalized map is the version-insensitive fallback used when the exact AQN no
     // longer matches (see TryResolveEventType).
     private readonly (Dictionary<string, Type> Exact, Dictionary<string, Type> Normalized) _allowlist
-        = BuildAllowlist(options.Assemblies);
+        = BuildAllowlist(typeRegistry.EventTypes);
 
     private static (Dictionary<string, Type> Exact, Dictionary<string, Type> Normalized) BuildAllowlist(
-        IEnumerable<Assembly> assemblies)
+        IEnumerable<Type> types)
     {
-        var integrationEventType = typeof(IIntegrationEvent);
         var exact = new Dictionary<string, Type>(StringComparer.Ordinal);
         var normalized = new Dictionary<string, Type>(StringComparer.Ordinal);
-
-        foreach (var assembly in assemblies)
+        foreach (var type in types)
         {
-            foreach (var type in assembly.GetTypesSafe())
-            {
-                if (type is { IsAbstract: false, IsInterface: false }
-                    && integrationEventType.IsAssignableFrom(type))
-                {
-                    var assemblyQualifiedName = type.AssemblyQualifiedName;
-                    if (assemblyQualifiedName is null)
-                        continue;
+            if (type.AssemblyQualifiedName is not { } name)
+                continue;
 
-                    exact.TryAdd(assemblyQualifiedName, type);
-                    normalized.TryAdd(NormalizeAssemblyQualifiedName(assemblyQualifiedName), type);
-                }
-            }
+            exact.TryAdd(name, type);
+            normalized.TryAdd(NormalizeAssemblyQualifiedName(name), type);
         }
 
         return (exact, normalized);
@@ -95,11 +84,39 @@ internal sealed class OutboxDispatcher(
         return _allowlist.Normalized.TryGetValue(NormalizeAssemblyQualifiedName(storedEventType), out eventType);
     }
 
+    private readonly ConcurrentDictionary<Type, DateTime> _retryAfter = new();
+
     public async Task<int> DispatchPendingAsync(CancellationToken cancellationToken = default)
     {
-        using var scope = scopeFactory.CreateScope();
-        var outboxStore = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+        using var registrations = scopeFactory.CreateScope();
+        var outboxes = ModuleOutboxRegistration.All(registrations.ServiceProvider).ToArray();
+        var largest = 0;
+        foreach (var module in outboxes)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var context = module?.Context ?? typeof(OutboxDbContext);
+            if (_retryAfter.TryGetValue(context, out var retryAfter) && retryAfter > DateTime.UtcNow)
+                continue;
 
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var store = ModuleOutboxRegistration.Store(scope.ServiceProvider, module);
+                if (store is not null)
+                    largest = Math.Max(largest, await DispatchBatchAsync(store, cancellationToken).ConfigureAwait(false));
+            }
+            catch (Exception ex) when (outboxes.Length > 1 && !cancellationToken.IsCancellationRequested)
+            {
+                _retryAfter[context] = DateTime.UtcNow + options.OutboxPollInterval;
+                logger.LogError(ex, "Dispatch failed for outbox {Outbox}", context.Name);
+            }
+        }
+
+        return largest;
+    }
+
+    private async Task<int> DispatchBatchAsync(IOutboxStore outboxStore, CancellationToken cancellationToken)
+    {
         var maxAttempts = options.RetryPolicy.MaxAttempts;
         var pending = await outboxStore
             .ClaimPending(_ownerId, options.OutboxClaimLease, options.OutboxBatchSize, maxAttempts, cancellationToken)
@@ -192,7 +209,7 @@ internal sealed class OutboxDispatcher(
                 activity?.SetTag("modulus.outcome", "published");
                 metrics.OutboxMessage("published");
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
             {
                 var outcome = nextAttempt >= maxAttempts ? "dead_lettered" : "retry_pending";
                 activity?.SetStatus(ActivityStatusCode.Error, ex.Message);
@@ -279,7 +296,7 @@ internal sealed class OutboxDispatcher(
             await outboxStore.MarkAsFailed(_ownerId, messageId, error, nextAttemptOnUtc, cancellationToken).ConfigureAwait(false);
             return true;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
         {
             logger.LogError(
                 ex,

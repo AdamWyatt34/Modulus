@@ -103,7 +103,19 @@ await TestWait.WaitForConditionAsync(
 
 ## Outbox and Inbox Query Helpers
 
-`OutboxTestQueries` and `InboxTestQueries` are extension methods on `IServiceProvider` that
+For a scaffolded module, pass its write context as the type argument. Each query reads committed
+rows in a fresh scope. Use the overloads without a type argument for standalone contexts.
+
+```csharp
+var all = await services.GetOutboxMessagesAsync<OrdersDbContext>();
+var due = await services.GetPendingOutboxMessagesAsync<OrdersDbContext>();
+var failed = await services.GetDeadLetteredOutboxMessagesAsync<OrdersDbContext>();
+await services.WaitForOutboxDrainAsync<OrdersDbContext>();
+var received = await services.GetInboxMessagesAsync<ShippingDbContext>();
+var handled = await services.HasHandlerProcessedAsync<ShippingDbContext>(eventId, handlerFullName);
+```
+
+The non-generic methods in `OutboxTestQueries` and `InboxTestQueries` are extension methods on `IServiceProvider` that
 resolve `OutboxDbContext` / `InboxDbContext` from a fresh scope, so tests assert against the
 tables the same way the CLI's `outbox`/`inbox` commands do, without writing that scope-and-query
 boilerplate by hand:

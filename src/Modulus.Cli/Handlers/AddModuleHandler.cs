@@ -123,6 +123,25 @@ public sealed class AddModuleHandler(
                 (web ? " No frontend files were created because the module has no contract of its own." : ""));
         }
 
+        const string upgradeGuide = "https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern#solutions-scaffolded-before-5-0-0";
+        var baseContext = Path.Combine(solutionRoot, "src", "BuildingBlocks.Infrastructure", "Persistence", "BaseDbContext.cs");
+        if (PredatesModuleMessaging(Path.Combine(solutionRoot, "Directory.Packages.props")))
+        {
+            var index = filtered.FindIndex(o => o.RelativePath.EndsWith($"{moduleName}Module.cs", StringComparison.Ordinal));
+            var module = filtered[index];
+            var lines = module.Content.Split('\n').ToList();
+            var start = lines.FindIndex(line => line.Contains("services.AddModulusOutbox<"));
+            var registrations = $"{lines[start].Trim()} {lines[start + 1].Trim()}";
+            lines.RemoveRange(start - 1, 4);
+            lines.RemoveAll(line => line.Trim() == "using Modulus.Messaging;");
+            filtered[index] = module with { Content = string.Join('\n', lines) };
+            console.WriteLine($"Note: For '{moduleName}' to use its outbox and inbox, run modulus upgrade and add using Modulus.Messaging; and these registrations in {moduleName}Module.cs: {registrations} See {upgradeGuide}");
+        }
+        else if (fileSystem.FileExists(baseContext) && !fileSystem.ReadAllText(baseContext).Contains("Entries<OutboxMessage>"))
+        {
+            console.WriteLine($"Note: Events queued by domain event handlers are not stored until SaveChangesAsync in {baseContext} saves pending outbox rows. See {upgradeGuide}");
+        }
+
         if (MissingPkcsVersion(Path.Combine(solutionRoot, "Directory.Packages.props")))
         {
             var index = filtered.FindIndex(o => o.RelativePath.EndsWith($"{moduleName}.Infrastructure.csproj", StringComparison.Ordinal));
@@ -421,6 +440,25 @@ public sealed class AddModuleHandler(
         RemoveTestMethod(lines, "Infrastructure_should_not_depend_on_Api");
 
         return string.Join('\n', lines);
+    }
+
+    private bool PredatesModuleMessaging(string path)
+    {
+        if (!fileSystem.FileExists(path))
+            return false;
+
+        try
+        {
+            var package = XDocument.Parse(fileSystem.ReadAllText(path)).Descendants()
+                .FirstOrDefault(element => element.Name.LocalName == "PackageVersion"
+                    && string.Equals((string?)element.Attribute("Include"), "ModulusKit.Messaging", StringComparison.OrdinalIgnoreCase));
+            var version = package?.Attribute("Version")?.Value ?? package?.Element("Version")?.Value;
+            return int.TryParse(version?.Split('.')[0], out var major) && major < 5;
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
     }
 
     private bool MissingPkcsVersion(string path)

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modulus.Mediator;
+using Modulus.Messaging;
 using Modulus.Messaging.Outbox;
 using {{RootNamespace}}.BuildingBlocks.Infrastructure.OpenApi;
 using {{RootNamespace}}.BuildingBlocks.Infrastructure.Persistence;
@@ -39,6 +40,10 @@ public sealed class {{ModuleName}}Module : IModuleRegistration
         // only this one, after this module's commands. A plain AddScoped<IUnitOfWork> here would be
         // overwritten by the next module's registration.
         services.AddModuleUnitOfWork<{{ModuleName}}DbContext>(global::{{RootNamespace}}.{{ModuleName}}.Application.AssemblyReference.Assembly);
+
+        // In an assembly missing here, a publisher cannot queue events and a handler runs without deduplication.
+        services.AddModulusOutbox<{{ModuleName}}DbContext>(global::{{RootNamespace}}.{{ModuleName}}.Application.AssemblyReference.Assembly, global::{{RootNamespace}}.{{ModuleName}}.Integration.AssemblyReference.Assembly);
+        services.AddModulusInbox<{{ModuleName}}DbContext>(global::{{RootNamespace}}.{{ModuleName}}.Application.AssemblyReference.Assembly);
 
         services.AddDbContext<{{ModuleName}}ReadOnlyDbContext>(options =>
             options.UseSqlServer(configuration.GetConnectionString("Default")));

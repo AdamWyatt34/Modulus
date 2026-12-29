@@ -26,11 +26,8 @@ public static class ServiceCollectionExtensions
     /// assemblies specified in <see cref="MessagingOptions"/>.
     /// </summary>
     /// <remarks>
-    /// This registers <see cref="IOutboxStore"/> and <see cref="IInboxStore"/> against the
-    /// library's <see cref="OutboxDbContext"/> and <see cref="InboxDbContext"/>. Consumers must
-    /// separately call <see cref="AddModulusOutbox(IServiceCollection, Action{DbContextOptionsBuilder})"/>
-    /// and <see cref="AddModulusInbox(IServiceCollection, Action{DbContextOptionsBuilder})"/>
-    /// to wire the database contexts, then apply the schema migrations.
+    /// Register module contexts with the generic outbox and inbox overloads, or configure
+    /// standalone stores with the options overloads. Each owning context needs its tables.
     /// Broker transports ship as separate packages: install ModulusKit.Messaging.RabbitMq or
     /// ModulusKit.Messaging.AzureServiceBus and call its <c>AddModulus*Transport()</c> extension.
     /// </remarks>
@@ -122,7 +119,12 @@ public static class ServiceCollectionExtensions
         services.AddSingleton(options);
 
         var typeRegistry = new MessageTypeRegistry(options.Assemblies);
-        services.AddSingleton(typeRegistry);
+        services.AddSingleton(provider =>
+        {
+            var modules = provider.GetServices<ModuleOutboxRegistration>().ToArray();
+            return modules.Length == 0 ? typeRegistry : new MessageTypeRegistry(
+                options.Assemblies.Concat(modules.SelectMany(module => module.Assemblies)).Distinct());
+        });
 
         var handlerRegistrations = DiscoverHandlers(options.Assemblies);
 
@@ -144,8 +146,10 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<ConsumerDispatcher>();
 
         services.AddScoped<IMessageBus, TransportMessageBus>();
-        services.AddScoped<IOutboxStore, EfOutboxStore>();
-        services.AddScoped<IOutboxAdminStore, EfOutboxAdminStore>();
+        services.AddScoped<IOutboxStore>(provider => new EfOutboxStore(
+            (DbContext?)provider.GetService<OutboxDbContext>(), provider.GetRequiredService<IOutboxNotifier>()));
+        services.AddScoped<IOutboxAdminStore>(provider => new EfOutboxAdminStore(
+            (DbContext?)provider.GetService<OutboxDbContext>()));
         services.AddSingleton<IOutboxDispatcher, OutboxDispatcher>();
         // TryAdd: a custom wake source (e.g. a database change listener package) may
         // pre-register its own notifier decorator before calling AddModulusMessaging.
@@ -219,9 +223,7 @@ public static class ServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers <see cref="InboxDbContext"/> and <see cref="IInboxStore"/> with the specified
-    /// database configuration. Required to enable consumer idempotency — without this call,
-    /// the consumer pipeline falls through to direct handler execution with no deduplication.
+    /// The standalone inbox deduplicates handlers whose assembly belongs to no module inbox.
     /// </summary>
     public static IServiceCollection AddModulusInbox(
         this IServiceCollection services,
@@ -230,6 +232,76 @@ public static class ServiceCollectionExtensions
         services.AddDbContext<InboxDbContext>(configure);
         services.AddScoped<IInboxStore, EfInboxStore>();
         services.AddScoped<IInboxAdminStore, EfInboxAdminStore>();
+        return services;
+    }
+
+    /// <summary>
+    /// Gives a module its own outbox, so <see cref="IModuleOutbox{TPublisher}"/> stores events in the same save
+    /// as the module's data. Register the context with AddDbContext and map OutboxMessage in it.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="moduleAssemblies">
+    /// Assemblies holding the module's publishers and event contracts. The context's own assembly is always
+    /// included, and two contexts cannot claim the same assembly.
+    /// </param>
+    public static IServiceCollection AddModulusOutbox<TContext>(
+        this IServiceCollection services, params Assembly[] moduleAssemblies) where TContext : DbContext
+    {
+        var context = typeof(TContext);
+        var assemblies = moduleAssemblies.Append(context.Assembly).ToHashSet();
+        var registrations = services.Select(service => service.ImplementationInstance)
+            .OfType<ModuleOutboxRegistration>().ToArray();
+        foreach (var other in registrations.Where(entry => entry.Context != context))
+        {
+            if (other.Assemblies.Overlaps(assemblies))
+                throw new InvalidOperationException(
+                    $"Outbox assemblies overlap for {context} and {other.Context}: " +
+                    $"{string.Join(", ", assemblies.Intersect(other.Assemblies).Select(a => a.GetName().Name))}. " +
+                    "Each module context needs its own assembly because a context's own assembly is always claimed.");
+        }
+
+        var existing = registrations.SingleOrDefault(entry => entry.Context == context);
+        if (existing is null)
+            services.AddSingleton(new ModuleOutboxRegistration(context, assemblies));
+        else
+            existing.Assemblies.UnionWith(assemblies);
+
+        services.TryAddScoped(typeof(IModuleOutbox<>), typeof(ModuleOutbox<>));
+        return services;
+    }
+
+    /// <summary>
+    /// Gives a module its own inbox, so its handlers are deduplicated in the module's tables. Register the
+    /// context with AddDbContext and map InboxMessage and InboxMessageConsumer in it.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="handlerAssemblies">
+    /// Assemblies holding the module's handlers. List them in <see cref="MessagingOptions.Assemblies"/> too, or
+    /// the handlers are not discovered. The context's own assembly is always included, and two contexts cannot
+    /// claim the same assembly.
+    /// </param>
+    public static IServiceCollection AddModulusInbox<TContext>(
+        this IServiceCollection services, params Assembly[] handlerAssemblies) where TContext : DbContext
+    {
+        var context = typeof(TContext);
+        var assemblies = handlerAssemblies.Append(context.Assembly).ToHashSet();
+        var registrations = services.Select(service => service.ImplementationInstance)
+            .OfType<ModuleInbox>().ToArray();
+        foreach (var other in registrations.Where(entry => entry.Context != context))
+        {
+            if (other.Assemblies.Overlaps(assemblies))
+                throw new InvalidOperationException(
+                    $"Inbox assemblies overlap for {context} and {other.Context}: " +
+                    $"{string.Join(", ", assemblies.Intersect(other.Assemblies).Select(a => a.GetName().Name))}. " +
+                    "Each module context needs its own assembly because a context's own assembly is always claimed.");
+        }
+
+        var existing = registrations.SingleOrDefault(entry => entry.Context == context);
+        if (existing is null)
+            services.AddSingleton(new ModuleInbox(context, assemblies));
+        else
+            existing.Assemblies.UnionWith(assemblies);
+
         return services;
     }
 

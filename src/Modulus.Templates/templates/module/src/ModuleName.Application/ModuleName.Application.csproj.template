@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\{{ModuleName}}.Domain\{{ModuleName}}.Domain.csproj" />
+    <ProjectReference Include="..\{{ModuleName}}.Integration\{{ModuleName}}.Integration.csproj" />
     <ProjectReference Include="..\..\..\..\BuildingBlocks.Application\BuildingBlocks.Application.csproj" />
   </ItemGroup>
 

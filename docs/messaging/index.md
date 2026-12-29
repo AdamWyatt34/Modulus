@@ -1,6 +1,6 @@
 # Messaging Overview
 
-Modulus provides an in-house messaging transport layer for cross-module communication via integration events. It supports InMemory, RabbitMQ, and Azure Service Bus transports, and includes built-in transactional outbox and inbox patterns for reliable, exactly-once message delivery. There is no MassTransit (or other framework) dependency -- the broker transports are built directly on the official `RabbitMQ.Client` and `Azure.Messaging.ServiceBus` clients.
+Modulus provides an in-house messaging transport layer for cross-module communication via integration events. It supports InMemory, RabbitMQ, and Azure Service Bus transports, and includes built-in transactional outbox and inbox patterns for at-least-once delivery with per-handler deduplication. There is no MassTransit (or other framework) dependency -- the broker transports are built directly on the official `RabbitMQ.Client` and `Azure.Messaging.ServiceBus` clients.
 
 ## Why an In-House Transport Layer?
 
@@ -8,7 +8,7 @@ Modulus provides an in-house messaging transport layer for cross-module communic
 |---|---|
 | **Swap transports freely** | Switch between InMemory, RabbitMQ, and Azure Service Bus by changing a single configuration value. No handler code changes required. |
 | **Clean handler interface** | Implement `IIntegrationEventHandler<TEvent>` -- no broker-specific consumer types or context ceremony. |
-| **Automatic idempotency** | The consumer pipeline enforces at-most-once execution per `(EventId, handlerName)` when the inbox store is registered. |
+| **Automatic idempotency** | The consumer pipeline checks completion per `(EventId, handlerName)` when the inbox store is registered. |
 | **Transactional outbox built-in** | Persist events as database rows and let a background processor publish them reliably to the broker. Map the outbox into your own DbContext for [same-transaction atomicity](/messaging/outbox-pattern#transactionality-the-two-configurations) with domain state. |
 | **Convention-based discovery** | Handlers are auto-discovered from the assemblies you specify -- no manual consumer registration. |
 | **No licensed dependencies** | The whole stack is MIT-licensed, built on the official broker client libraries. |
@@ -24,6 +24,12 @@ dotnet add package ModulusKit.Messaging
 The core package includes the in-memory transport. RabbitMQ and Azure Service Bus ship as separate transport packages -- `ModulusKit.Messaging.RabbitMq` and `ModulusKit.Messaging.AzureServiceBus` -- each activated with a one-line registration. See [Transports](./transports).
 
 ## Quick Setup
+
+A scaffolded module registers its [outbox](./outbox-pattern#one-outbox-per-module) and
+[inbox](./inbox-pattern#one-inbox-per-module) on its write context. Apply the module migrations.
+The host needs no separate messaging contexts or migrations. Add each consuming module's
+Infrastructure assembly to `options.Assemblies`. Publishers inject `IModuleOutbox<TPublisher>`
+and call `Add` before the module saves.
 
 Register messaging in your host project's `Program.cs` or composition root. The recommended way is
 to bind the `Messaging` section from configuration — this is the section `modulus init --transport`
@@ -85,7 +91,7 @@ builder.Services.AddModulusMessaging(options =>
 
 ### Building OpenAPI documents
 
-In solutions with per-module OpenAPI documents, `dotnet build` starts the host to write `openapi/*.json`. Select the in-memory transport at the end of the messaging callback so the build needs no broker. Keep the scaffold's hosted service guard directly above `builder.Build()` so background workers stay idle. Guard the migration call separately to keep the build from touching the database.
+In solutions with per-module OpenAPI documents, `dotnet build` starts the host to write `openapi/*.json`. Select the in-memory transport at the end of the messaging callback so the build needs no broker. Keep the scaffold's hosted service guard directly above `builder.Build()` so background workers stay idle. If you also use standalone contexts, guard their migration call separately to keep builds offline.
 
 ```csharp
 builder.Services.AddModulusMessaging(builder.Configuration, options =>
@@ -99,9 +105,13 @@ if (ModuleOpenApiExtensions.IsGeneratingDocuments)
     builder.Services.RemoveAll<IHostedService>();
 
 var app = builder.Build();
-if (!ModuleOpenApiExtensions.IsGeneratingDocuments)
-    await app.UseModulusMessagingMigrationsAsync();
 ```
+
+### Applying migrations at startup
+
+For standalone messaging contexts only, call `await app.UseModulusMessagingMigrationsAsync();` before starting the host inside `if (!ModuleOpenApiExtensions.IsGeneratingDocuments)`. It applies pending migrations for each registered relational messaging context and skips contexts without migrations.
+
+If `OutboxDbContext` or `InboxDbContext` owns its tables, set `MigrationsAssembly` to the host assembly and [generate migrations](https://github.com/adamwyatt34/Modulus/blob/main/src/Modulus.Messaging/Migrations/README.md) for each context. Without them the helper leaves the tables missing.
 
 ## MessagingOptions Reference
 
@@ -116,7 +126,7 @@ if (!ModuleOpenApiExtensions.IsGeneratingDocuments)
 | `PrefetchCount` | `int` | `10` | Messages the broker delivers ahead of acknowledgement. Valid range: 1–1000. |
 | `AutoProvision` | `bool` | `true` | Whether the transport declares exchanges/queues/topics/subscriptions itself. Set `false` with pre-created entities for least privilege. |
 | `OutboxPollInterval` | `TimeSpan` | `5 seconds` | Fallback sweep interval for the `OutboxProcessor`; new rows saved through wired-up contexts dispatch immediately via a wake signal (see [Outbox Pattern](./outbox-pattern#immediate-dispatch-change-notification)). Minimum: 1 second. |
-| `OutboxBatchSize` | `int` | `100` | Maximum number of outbox messages to process per polling cycle. Valid range: 1–1000. |
+| `OutboxBatchSize` | `int` | `100` | Maximum number of messages per outbox in one pass. Valid range: 1–1000. |
 | `RetryPolicy` | `RetryPolicyOptions` | 5 attempts | Outbox dispatch retry: how many times the `OutboxProcessor` re-publishes a message before dead-lettering it. |
 | `ConsumerRetry` | `RetryPolicyOptions` | 5 attempts | In-process consumer retry: how many times a handler is re-executed on failure before the message is dead-lettered on the transport. Independent of `RetryPolicy`. |
 

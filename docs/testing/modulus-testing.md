@@ -116,7 +116,19 @@ the optional `because` text) if the condition never holds.
 
 ## Outbox and inbox query helpers
 
-`OutboxTestQueries` and `InboxTestQueries` are extension methods on `IServiceProvider` that resolve
+For a scaffolded module, pass its write context as the type argument. Each query reads committed
+rows in a fresh scope. Use the overloads without a type argument for standalone contexts.
+
+```csharp
+var all = await services.GetOutboxMessagesAsync<OrdersDbContext>();
+var due = await services.GetPendingOutboxMessagesAsync<OrdersDbContext>();
+var failed = await services.GetDeadLetteredOutboxMessagesAsync<OrdersDbContext>();
+await services.WaitForOutboxDrainAsync<OrdersDbContext>();
+var received = await services.GetInboxMessagesAsync<ShippingDbContext>();
+var handled = await services.HasHandlerProcessedAsync<ShippingDbContext>(eventId, handlerFullName);
+```
+
+The non-generic methods in `OutboxTestQueries` and `InboxTestQueries` are extension methods on `IServiceProvider` that resolve
 `OutboxDbContext` / `InboxDbContext` from a fresh scope, replacing the raw query you'd otherwise
 write by hand:
 

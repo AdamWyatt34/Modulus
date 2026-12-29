@@ -64,7 +64,7 @@ public sealed class InboxHandler(
         }
         catch (Exception ex)
         {
-            console.WriteError($"Failed to purge the inbox database: {ex.Message}");
+            console.WriteError($"Failed to purge the inbox database: {ex.Message}{connection.SchemaHint()}");
             return 1;
         }
         finally
@@ -75,8 +75,18 @@ public sealed class InboxHandler(
     }
 
     /// <summary>Same resolution order as <see cref="OutboxHandler.ResolveConnection"/>; the inbox lives in the same database wiring.</summary>
-    public OutboxConnection? ResolveConnection(string? connectionString, string? configPath, OutboxProvider provider)
-        => MessagingDatabaseResolver.Resolve(fileSystem, console, connectionString, configPath, provider, "inbox");
+    public OutboxConnection? ResolveConnection(string? connectionString, string? configPath, OutboxProvider provider,
+        string? schema = null)
+    {
+        if (schema is not null && (provider == OutboxProvider.Sqlite || string.IsNullOrWhiteSpace(schema)))
+        {
+            console.WriteError("--schema requires a non-empty SQL Server schema. SQLite has no schemas.");
+            return null;
+        }
+
+        var connection = MessagingDatabaseResolver.Resolve(fileSystem, console, connectionString, configPath, provider, "inbox");
+        return connection is null ? null : connection with { Schema = schema };
+    }
 }
 
 /// <summary>
@@ -88,7 +98,7 @@ public interface IInboxAdminSession : IAsyncDisposable
     IInboxAdminStore Store { get; }
 }
 
-internal sealed class EfInboxAdminSession(InboxDbContext dbContext) : IInboxAdminSession
+internal sealed class EfInboxAdminSession(DbContext dbContext) : IInboxAdminSession
 {
     public IInboxAdminStore Store { get; } = new EfInboxAdminStore(dbContext);
     public ValueTask DisposeAsync() => dbContext.DisposeAsync();
@@ -97,7 +107,13 @@ internal sealed class EfInboxAdminSession(InboxDbContext dbContext) : IInboxAdmi
 internal static class InboxStoreFactory
 {
     public static IInboxAdminSession Create(OutboxConnection connection)
+        => new EfInboxAdminSession(CreateContext(connection));
+
+    internal static DbContext CreateContext(OutboxConnection connection)
     {
+        if (connection.Schema is not null)
+            return new SchemaInboxContext(connection);
+
         var optionsBuilder = new DbContextOptionsBuilder<InboxDbContext>();
         _ = connection.Provider switch
         {
@@ -106,6 +122,6 @@ internal static class InboxStoreFactory
             _ => throw new ArgumentOutOfRangeException(nameof(connection)),
         };
 
-        return new EfInboxAdminSession(new InboxDbContext(optionsBuilder.Options));
+        return new InboxDbContext(optionsBuilder.Options);
     }
 }

@@ -1,4 +1,7 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modulus.Messaging.DependencyInjection;
@@ -71,9 +74,7 @@ public class UseModulusMessagingMigrationsAsyncTests
     [Fact]
     public async Task RelationalProvider_doesNotThrow_whenNoMigrationsExist()
     {
-        // Modulus.Messaging is provider-agnostic and ships no migrations; consumers generate them.
-        // Verify the helper still completes cleanly on a relational provider when the migration
-        // set is empty (MigrateAsync becomes a no-op).
+        // EF Core 11 throws if MigrateAsync runs against the provider-agnostic assembly.
         await using var connection = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
         await connection.OpenAsync();
 
@@ -84,6 +85,63 @@ public class UseModulusMessagingMigrationsAsyncTests
         await using var host = new TestHost(services.BuildServiceProvider());
 
         await host.UseModulusMessagingMigrationsAsync();
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task SingleContext_appliesOnlyAvailableMigrations(bool outbox, bool hasMigration)
+    {
+        await using var connection = new SqliteConnection("DataSource=:memory:");
+        await connection.OpenAsync();
+
+        void Configure(DbContextOptionsBuilder options)
+        {
+            options.UseSqlite(connection, sqlite =>
+            {
+                if (hasMigration)
+                    sqlite.MigrationsAssembly(typeof(UseModulusMessagingMigrationsAsyncTests).Assembly.GetName().Name);
+            });
+        }
+
+        var services = new ServiceCollection();
+        if (outbox)
+            services.AddDbContext<OutboxDbContext>(Configure);
+        else
+            services.AddDbContext<InboxDbContext>(Configure);
+
+        await using var host = new TestHost(services.BuildServiceProvider());
+        await host.UseModulusMessagingMigrationsAsync();
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table'";
+        await using var reader = await command.ExecuteReaderAsync();
+        var tables = new List<string>();
+        while (await reader.ReadAsync())
+            tables.Add(reader.GetString(0));
+
+        if (hasMigration)
+            tables.ShouldContain(outbox ? "OutboxProbe" : "InboxProbe");
+        else
+            tables.ShouldBeEmpty();
+    }
+
+    [DbContext(typeof(OutboxDbContext))]
+    [Migration("20260101000000_CreateOutboxProbe")]
+    public sealed class CreateOutboxProbe : Migration
+    {
+        protected override void Up(MigrationBuilder migrationBuilder) =>
+            migrationBuilder.Sql("CREATE TABLE OutboxProbe (Id INTEGER PRIMARY KEY)");
+    }
+
+    [DbContext(typeof(InboxDbContext))]
+    [Migration("20260101000001_CreateInboxProbe")]
+    public sealed class CreateInboxProbe : Migration
+    {
+        protected override void Up(MigrationBuilder migrationBuilder) =>
+            migrationBuilder.Sql("CREATE TABLE InboxProbe (Id INTEGER PRIMARY KEY)");
     }
 
     private sealed class TestHost(IServiceProvider services) : IHost

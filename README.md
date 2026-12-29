@@ -267,8 +267,9 @@ Modulus ships its own messaging layer for cross-module communication with plugga
 public record OrderShipped(Guid OrderId, DateTime ShippedAt)
     : IntegrationEvent;
 
-// Store in the outbox for reliable, transactional delivery (recommended)
-await outboxStore.Save(new OrderShipped(orderId, DateTime.UtcNow));
+// In a command handler with an injected IModuleOutbox<ShipOrderHandler> (recommended).
+// The event commits with the business data.
+outbox.Add(new OrderShipped(orderId, DateTime.UtcNow));
 
 // Or publish directly (not transactional — use only when outbox is not needed)
 await messageBus.Publish(new OrderShipped(orderId, DateTime.UtcNow));
@@ -305,11 +306,11 @@ services.AddModulusMessaging(options =>
 
 The outbox pattern ensures events are published reliably even if the message broker is temporarily unavailable. Events are stored as database rows first, then a background processor publishes them:
 
-1. Handler saves business data and calls `outboxStore.Save(...)`; the default store commits outbox rows through its own `OutboxDbContext`
+1. A command handler changes business data and calls `outbox.Add(...)` on its `IModuleOutbox<T>`; both commit in the module's next save
 2. `OutboxProcessor` dispatches pending events (immediately via change notification, with polling as the fallback sweep)
 3. Events are published through the configured transport and marked as processed
 
-For strict atomicity between business rows and outbox rows, map `OutboxMessage` into your application `DbContext` so both commit in a single `SaveChanges` — see the [outbox documentation](https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern) for both configurations and their trade-offs.
+Each scaffolded module owns its outbox and inbox tables. A host can also use one standalone `OutboxDbContext`, which commits separately from your business data. See the [outbox documentation](https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern) for both setups and for adopting module outboxes in an existing solution.
 
 ## Aspire Integration
 
@@ -438,6 +439,8 @@ No handler or business logic changes are needed — the mediator and messaging a
 | [`ModulusKit.Generators`](https://www.nuget.org/packages/ModulusKit.Generators) | Source generators for strongly typed IDs, handler registration, and module discovery |
 | [`ModulusKit.Analyzers`](https://www.nuget.org/packages/ModulusKit.Analyzers) | Roslyn analyzers enforcing modular architecture conventions |
 | [`ModulusKit.Testing`](https://www.nuget.org/packages/ModulusKit.Testing) | Test harness, in-memory test transport, and outbox/inbox assertion helpers |
+
+The Mediator, Messaging and Testing packages target `net10.0` and `net11.0`. The CLI and the solutions it scaffolds use .NET 10. .NET 8 projects stay on 4.3.0; see [supported frameworks](https://adamwyatt34.github.io/Modulus/getting-started/#supported-frameworks).
 
 `ModulusKit.Generators` and `ModulusKit.Analyzers` are development-dependency packages, so they do **not** flow transitively through other `ModulusKit.*` packages (or through `ProjectReference`s). Reference them explicitly in each project that needs them:
 

@@ -239,7 +239,7 @@ public async Task CreateProduct_WritesCatalogItemCreatedEventToOutbox()
 
     // Assert -- an outbox row exists for the event
     using var scope = Factory.Services.CreateScope();
-    var outbox = scope.ServiceProvider.GetRequiredService<OutboxDbContext>();
+    var outbox = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
 
     (await outbox.OutboxMessages
         .AnyAsync(m => m.EventType.Contains(nameof(CatalogItemCreatedEvent))))
@@ -247,12 +247,15 @@ public async Task CreateProduct_WritesCatalogItemCreatedEventToOutbox()
 }
 ```
 
+Check the consumer's database with `GetInboxMessagesAsync<ShippingDbContext>()` and
+`HasHandlerProcessedAsync<ShippingDbContext>(eventId, handlerFullName)` on `Factory.Services`.
+
 To verify end-to-end consumption, register a recording `IIntegrationEventHandler<T>` in an assembly included in `MessagingOptions.Assemblies` and assert it was invoked.
 
 ::: tip Prefer ModulusKit.Testing over hand-written queries
 The `outbox.OutboxMessages.AnyAsync(...)` query above is the raw version of what
 [`ModulusKit.Testing`](./modulus-testing)'s `OutboxTestQueries` gives you as a one-liner
-(`await Factory.Services.GetOutboxMessagesAsync()`), and its `ModulusMessagingTestHarness` +
+(`await Factory.Services.GetOutboxMessagesAsync<CatalogDbContext>()`), and its `ModulusMessagingTestHarness` +
 `TestMessageTransport` replace hand-rolling a fake `IMessageTransport` for module-level messaging
 tests that don't need a full `WebApplicationFactory`. See [ModulusKit.Testing](./modulus-testing)
 for the full reference.

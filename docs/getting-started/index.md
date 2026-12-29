@@ -6,7 +6,7 @@ Modulus is a .NET global tool that scaffolds production-ready modular monolith s
 
 ### .NET 10 SDK
 
-The `ModulusKit.Cli` tool and every scaffolded solution require the .NET 10 SDK to run the CLI and build generated solutions. You need the SDK installed even if your own application targets an older LTS — the tool itself always runs on .NET 10.
+Install the .NET 10 SDK to run `ModulusKit.Cli` and build the solutions it generates.
 
 [Download .NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
 
@@ -17,9 +17,21 @@ dotnet --version
 # 10.0.100 or later
 ```
 
-::: tip Library packages also support .NET 8 and .NET 11
-The seven `ModulusKit.*` runtime library packages (Mediator, Mediator.Abstractions, Messaging, Messaging.Abstractions, Messaging.RabbitMq, Messaging.AzureServiceBus, Testing) multi-target `net8.0;net10.0`, so you can reference them from a .NET 8 project. .NET 11 projects use the `net10.0` build, and CI runs the unit tests on the .NET 11 runtime. The CLI tool and its scaffolded solution templates remain .NET 10-only.
-:::
+### Supported frameworks
+
+From 5.0.0, the seven `ModulusKit.*` runtime libraries (Mediator, Mediator.Abstractions, Messaging, Messaging.Abstractions, Messaging.RabbitMq, Messaging.AzureServiceBus and Testing) target `net10.0` and `net11.0`.
+
+- **.NET 8** projects must stay on 4.3.0, the last version with a `net8.0` build. It receives no further fixes.
+- **.NET 10** projects keep the 10.0.16 dependency floors for EF Core and `Microsoft.Extensions.*`.
+- **.NET 11** projects get the `net11.0` build with `Microsoft.Extensions.*` 11.0.1. `ModulusKit.Messaging`, `ModulusKit.Messaging.RabbitMq`, `ModulusKit.Messaging.AzureServiceBus` and `ModulusKit.Testing` depend on EF Core 11.0.1. Upgrade every EF Core package to 11.x, including providers. Restore can silently pair a 10.x provider with EF Core 11 unless you also reference `Microsoft.EntityFrameworkCore` 10.x directly.
+
+Scaffolded solutions target `net10.0`. To move one to .NET 11, install the .NET 11 SDK and make these edits:
+
+1. Set `TargetFramework` to `net11.0` in `Directory.Build.props`.
+2. In `Directory.Packages.props`, raise every package on 10.0.x to its matching 11.0.x version. That includes `System.Security.Cryptography.Pkcs`: restore fails with NU1605 if it stays on 10.0.x.
+3. In the same file, raise `Microsoft.OpenApi` to 3.11.0 or a later 3.x version.
+4. In `BuildingBlocks.Application.csproj`, delete the `Microsoft.Extensions.DependencyInjection.Abstractions` and `Microsoft.Extensions.Logging.Abstractions` references. .NET 11 includes both, and the build warns with NU1510 while they stay.
+5. If you generated a Dockerfile or CI workflow, update the .NET version in each to 11.
 
 ### Node.js (optional)
 

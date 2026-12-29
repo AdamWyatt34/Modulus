@@ -1,3 +1,6 @@
+using System.CommandLine;
+using Modulus.Cli.Commands;
+using Microsoft.EntityFrameworkCore;
 using Modulus.Cli.Handlers;
 using Modulus.Cli.Tests.Fakes;
 using Modulus.Messaging.Abstractions;
@@ -8,6 +11,51 @@ namespace Modulus.Cli.Tests.Commands;
 
 public class InboxCommandTests
 {
+    [Theory]
+    [InlineData("purge")]
+    public async Task Schema_reaches_each_table_and_is_part_of_the_model_key(string action)
+    {
+        OutboxConnection? captured = null;
+        var command = InboxCommand.Create(_fs, _console, connection =>
+        {
+            captured = connection;
+            return new FakeInboxAdminSession(new FakeInboxAdminStore());
+        });
+        var args = action;
+        foreach (var schema in new[] { "orders", "shipping" })
+        {
+            captured = null;
+            await command.Parse($"{args} --schema {schema} --connection-string placeholder").InvokeAsync();
+            using var context = InboxStoreFactory.CreateContext(captured.ShouldNotBeNull());
+            var model = context.Model;
+            var message = model.FindEntityType(typeof(InboxMessage)).ShouldNotBeNull();
+            message.GetSchema().ShouldBe(schema);
+            message.GetTableName().ShouldBe("InboxMessages");
+            var consumer = model.FindEntityType(typeof(InboxMessageConsumer)).ShouldNotBeNull();
+            consumer.GetSchema().ShouldBe(schema);
+            consumer.GetTableName().ShouldBe("InboxMessageConsumers");
+        }
+
+        captured = null;
+        (await command.Parse($"{args} --schema orders --provider Sqlite").InvokeAsync()).ShouldBe(1);
+        captured.ShouldBeNull();
+        _console.ErrorLines.Last().ShouldContain("--schema");
+    }
+
+    [Theory]
+    [InlineData(OutboxProvider.SqlServer, null, " For a module's own table, pass --schema with the module name in lower case.")]
+    [InlineData(OutboxProvider.SqlServer, "orders", "")]
+    [InlineData(OutboxProvider.Sqlite, null, "")]
+    public async Task Database_errors_suggest_schema_only_for_unqualified_sql_server_tables(
+        OutboxProvider provider, string? schema, string hint)
+    {
+        var handler = new InboxHandler(_fs, _console, _ => throw new InvalidOperationException("Missing table."));
+        var connection = new OutboxConnection("placeholder", provider, schema);
+
+        (await handler.PurgeAsync(connection, 7, 500, true)).ShouldBe(1);
+        _console.ErrorLines.Last().ShouldBe($"Failed to purge the inbox database: Missing table.{hint}");
+    }
+
     private readonly FakeFileSystem _fs = new();
     private readonly FakeConsole _console = new();
 

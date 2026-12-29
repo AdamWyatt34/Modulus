@@ -37,6 +37,12 @@ modulus upgrade --version 2.0.0
 | `0` | Pins updated (or already at the target). |
 | `1` | Solution or props file not found, malformed XML, or an entry that could not be rewritten (reported for manual follow-up). |
 
+## Upgrading to 5.0.0
+
+- **.NET 8** projects should run `modulus upgrade --version 4.3.0` to stay on the last compatible release.
+- **.NET 11** projects using messaging or testing must upgrade their EF Core packages, including the provider, to 11.x by hand. Neither `modulus upgrade` nor `modulus doctor` checks the provider major. Restore can accept a 10.x provider alongside EF Core 11.
+- **Module outboxes and inboxes** are opt-in for existing solutions. `modulus upgrade` changes only the package versions, so follow [the adoption steps](/messaging/outbox-pattern#solutions-scaffolded-before-5-0-0) to register them.
+
 ## Typical Workflow
 
 ```bash

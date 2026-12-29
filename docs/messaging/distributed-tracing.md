@@ -29,7 +29,7 @@ The source and header names are available as constants on `MessagingDiagnostics`
 
 **Through the outbox** — the save and the publish happen at different times, so the context is persisted and re-linked:
 
-1. `IOutboxStore.Save` captures the *ambient* activity (your request's span) into the row's `TraceParent`/`TraceState` columns.
+1. `IModuleOutbox<T>.Add` or `IOutboxStore.Save` captures the *ambient* activity (your request's span) into the row's `TraceParent`/`TraceState` columns.
 2. When the outbox processor dispatches the row, its `outbox.dispatch` Producer span **links** to that saved context (an `ActivityLink`, not a parent — the originating request finished long ago; links are the OTel shape for deferred producers).
 3. The envelope carries the *dispatch* span's context, so consumer latency attributes to the dispatch while the originating request stays one link-hop away.
 

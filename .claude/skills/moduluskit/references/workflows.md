@@ -119,7 +119,7 @@ namespace MyApp.Orders.Application.Commands;
 public sealed class CreateOrderCommandHandler(
     IOrderRepository repo,
     IUnitOfWork uow,
-    IOutboxStore outbox) : ICommandHandler<CreateOrderCommand, Guid>
+    IModuleOutbox<CreateOrderCommandHandler> outbox) : ICommandHandler<CreateOrderCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(CreateOrderCommand command, CancellationToken ct)
     {
@@ -132,7 +132,7 @@ public sealed class CreateOrderCommandHandler(
         await repo.AddAsync(order, ct);
 
         // Publish integration event via outbox (same transaction)
-        await outbox.Save(new OrderCreatedEvent(order.Id, command.CustomerId), ct);
+        outbox.Add(new OrderCreatedEvent(order.Id, command.CustomerId));
 
         await uow.SaveChangesAsync(ct);
         return order.Id;  // implicit conversion to Result<Guid>
@@ -280,7 +280,7 @@ await foreach (var order in mediator.Stream(new StreamOrdersQuery(customerId), c
 ## Adding an Integration Event End-to-End
 
 - [ ] Step 1: Define the event record in the module's Integration project
-- [ ] Step 2: Publish via `IOutboxStore` in the source module
+- [ ] Step 2: Queue with `IModuleOutbox<TPublisher>.Add` in the source module
 - [ ] Step 3: Handle in the consuming module
 - [ ] Step 4: Add consuming module's assembly to `MessagingOptions.Assemblies`
 - [ ] Step 5: Verify consumer is discovered
@@ -301,7 +301,7 @@ public sealed record OrderCreatedEvent(Guid OrderId, Guid CustomerId)
 
 ```csharp
 // Inside a command handler in the Orders module
-await outbox.Save(new OrderCreatedEvent(order.Id, command.CustomerId), ct);
+outbox.Add(new OrderCreatedEvent(order.Id, command.CustomerId));
 await dbContext.SaveChangesAsync(ct);  // atomic commit; wakes the outbox processor immediately
 ```
 
@@ -358,17 +358,18 @@ builder.Services.AddPipelineBehavior(typeof(UnitOfWorkBehavior<,>));
 builder.Services.AddModulusMessaging(builder.Configuration, options =>
 {
     options.Transport = Transport.InMemory;   // broker transports need their package's Add*Transport() call
-    options.Assemblies.Add(typeof(Program).Assembly);
+    options.Assemblies.Add(typeof(OrderCreatedEventHandler).Assembly);
 });
-builder.Services.AddModulusOutbox(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
-builder.Services.AddModulusInbox(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
+builder.Services.AddModulusOutbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly,
+    global::Shop.Orders.Integration.AssemblyReference.Assembly);
+builder.Services.AddModulusInbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly);
 
 // 5. Messaging health checks (optional; tagged "ready" for /readyz gating)
 builder.Services.AddHealthChecks().AddModulusMessaging();
 
 // 6. Your DbContext (ModulusKit does NOT register this — you do). Attach the outbox
 //    interceptor if this context maps the outbox table, so committed rows dispatch immediately.
-builder.Services.AddDbContext<AppDbContext>((sp, options) =>
+builder.Services.AddDbContext<OrdersDbContext>((sp, options) =>
 {
     options.UseSqlServer(builder.Configuration.GetConnectionString("Default"));
     options.AddInterceptors(sp.GetRequiredService<OutboxNotifyingInterceptor>());
@@ -394,7 +395,7 @@ public sealed class CreateOrderHandlerTests
         // Arrange
         var repo = new FakeOrderRepository();
         var uow = new FakeUnitOfWork();
-        var outbox = new FakeOutboxStore();
+        var outbox = new FakeModuleOutbox<CreateOrderCommandHandler>();
         var handler = new CreateOrderCommandHandler(repo, uow, outbox);
 
         var command = new CreateOrderCommand(Guid.NewGuid(), [new OrderItemDto(Guid.NewGuid(), 2)]);
@@ -413,7 +414,7 @@ public sealed class CreateOrderHandlerTests
     public async Task Handle_EmptyItems_ReturnsValidationError()
     {
         var handler = new CreateOrderCommandHandler(
-            new FakeOrderRepository(), new FakeUnitOfWork(), new FakeOutboxStore());
+            new FakeOrderRepository(), new FakeUnitOfWork(), new FakeModuleOutbox<CreateOrderCommandHandler>());
 
         var result = await handler.Handle(
             new CreateOrderCommand(Guid.NewGuid(), []),
@@ -499,7 +500,7 @@ public sealed class OrderCreatedEventHandlerTests
 
 ### "Integration event handler never called"
 - Ensure the handler's assembly is in `MessagingOptions.Assemblies`
-- Ensure you called `await outbox.Save(...)` + `await dbContext.SaveChangesAsync()`
+- Ensure you called `outbox.Add(...)` + `await dbContext.SaveChangesAsync()`
 - Ensure `OutboxProcessor` is running (registered via `AddModulusMessaging`) and `AddModulusOutbox` is registered
 - For broker transports, ensure the transport package's `Add*Transport()` call is present
 - Check logs for `OutboxProcessor` warnings about unresolvable types

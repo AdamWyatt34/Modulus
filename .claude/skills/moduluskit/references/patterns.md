@@ -227,8 +227,7 @@ builder.Services.AddModulusMessaging(builder.Configuration, options =>  // binds
     options.ConnectionString ??= builder.Configuration.GetConnectionString("RabbitMq");
     // Azure managed identity alternative: options.FullyQualifiedNamespace + options.Credential
 
-    // Assembly scanning — add all assemblies containing events and handlers
-    options.Assemblies.Add(typeof(OrderPlacedEvent).Assembly);
+    options.Assemblies.Add(typeof(OrderPlacedEventHandler).Assembly);
 
     // Endpoint identity + broker tuning (optional)
     options.EndpointName = "orders-service";  // queue/subscription name; replicas sharing it compete
@@ -242,15 +241,15 @@ builder.Services.AddModulusMessaging(builder.Configuration, options =>  // binds
     // Retries: RetryPolicy (outbox dispatch) and ConsumerRetry (handler execution), both default 5 attempts
 });
 
-// Persistence — required for outbox publishing and inbox idempotency respectively
-builder.Services.AddModulusOutbox(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
-builder.Services.AddModulusInbox(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
+builder.Services.AddModulusOutbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly,
+    global::Shop.Orders.Integration.AssemblyReference.Assembly);
+builder.Services.AddModulusInbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly);
 ```
 
 ### Outbox — atomic with business data
 
 ```csharp
-public sealed class PlaceOrderHandler(AppDbContext db, IOutboxStore outbox)
+public sealed class PlaceOrderHandler(OrdersDbContext db, IModuleOutbox<PlaceOrderHandler> outbox)
     : ICommandHandler<PlaceOrderCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(PlaceOrderCommand cmd, CancellationToken ct)
@@ -259,7 +258,7 @@ public sealed class PlaceOrderHandler(AppDbContext db, IOutboxStore outbox)
         db.Orders.Add(order);
 
         // Save event to outbox within the SAME DbContext transaction
-        await outbox.Save(new OrderPlacedEvent(order.Id, cmd.CustomerId, order.Total), ct);
+        outbox.Add(new OrderPlacedEvent(order.Id, cmd.CustomerId, order.Total));
 
         await db.SaveChangesAsync(ct);  // both order + outbox message committed atomically
         return order.Id;
@@ -273,7 +272,7 @@ public sealed class PlaceOrderHandler(AppDbContext db, IOutboxStore outbox)
 |---|---|---|
 | Scope | In-process, within a module | Cross-module, cross-process |
 | Interface | `IDomainEvent` | `IntegrationEvent` base record (`IIntegrationEvent`) |
-| Dispatch | `IMediator.Publish()` (synchronous) | `IOutboxStore.Save()` → broker |
+| Dispatch | `IMediator.Publish()` (synchronous) | `IModuleOutbox<TPublisher>.Add()` → broker |
 | Delivery | Immediate, same transaction | Eventually consistent, guaranteed |
 | Use for | Side effects within the same module | Notifying other modules |
 
@@ -306,7 +305,7 @@ services.AddDbContext<AppDbContext>((sp, options) =>
 
 ## Inbox Pattern (Consumer Idempotency)
 
-Register with `AddModulusInbox(...)`. Consumption is **reservation-based**: each (event, handler) pair is atomically reserved before execution and marked processed after, so concurrent duplicate deliveries execute each handler exactly once. A crashed consumer's reservation goes stale after `MessagingOptions.ConsumerReservationTimeout` (default 5 minutes) and is taken over on redelivery — at-least-once delivery is preserved, and `modulus dlq replay` re-runs only handlers that never succeeded. Without `AddModulusInbox`, handlers run with no deduplication. There is no inbox polling loop — dedup happens inline at transport-delivery time.
+Register each module's inbox with `AddModulusInbox<TContext>(...)`. Consumption is **reservation-based**: each (event, handler) pair is atomically reserved before execution and marked processed after, so concurrent duplicate deliveries execute each handler exactly once. A crashed consumer's reservation goes stale after `MessagingOptions.ConsumerReservationTimeout` (default 5 minutes) and is taken over on redelivery — at-least-once delivery is preserved, and `modulus dlq replay` re-runs only handlers that never succeeded. Without an inbox, handlers run with no deduplication. There is no inbox polling loop — dedup happens inline at transport-delivery time.
 
 ---
 
@@ -324,7 +323,7 @@ await bus.PublishScheduled(new ReminderDue(id), DateTimeOffset.UtcNow.AddHours(4
 
 // Durable variant through the outbox (transactional with business data; precision =
 // OutboxPollInterval). Far-future rows don't count as backlog for the health check.
-await outbox.Save(new ReminderDue(id), DateTimeOffset.UtcNow.AddDays(3), ct);
+outbox.Add(new ReminderDue(id), DateTimeOffset.UtcNow.AddDays(3));
 ```
 
 RabbitMQ caveat: per-message TTL expires only at the queue head, so mixed delays on one event type release in publish order (`PublishScheduled`); retry backoff is non-decreasing so the retry queue is unaffected in practice. ASB redelivery copies fan out with a `modulus-redeliver-endpoint` property; other endpoints ack them unrun.
@@ -448,9 +447,8 @@ public async Task<Result<Order>> Handle(GetOrderQuery query, CancellationToken c
 // BAD — not transactional; if the DB commit fails, the event is already published
 await messageBus.Publish(new OrderPlacedEvent(...), ct);
 
-// GOOD — stored in outbox, published after transaction commits
-await outboxStore.Save(new OrderPlacedEvent(...), ct);
-await dbContext.SaveChangesAsync(ct);
+// GOOD — IModuleOutbox<T> stages the event, and the module's save commits it with the data
+outbox.Add(new OrderPlacedEvent(...));
 ```
 
 ### WARNING: Using domain events for cross-module communication
@@ -460,7 +458,7 @@ await dbContext.SaveChangesAsync(ct);
 await mediator.Publish(new OrderPlacedDomainEvent(order.Id), ct);
 
 // GOOD — use integration events for cross-module communication
-await outboxStore.Save(new OrderPlacedEvent(order.Id, ...), ct);
+outbox.Add(new OrderPlacedEvent(order.Id, ...));
 ```
 
 ### WARNING: Manually registering handlers

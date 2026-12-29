@@ -86,14 +86,15 @@ Key options (all bindable from the `Messaging` section):
 public record OrderShipped(Guid OrderId, DateTime ShippedAt)
     : IntegrationEvent;
 
-// Publish directly via the message bus
-await messageBus.Publish(new OrderShipped(orderId, DateTime.UtcNow));
+// In a command handler with an injected IModuleOutbox<ShipOrderHandler> (recommended).
+// The event commits with the business data.
+outbox.Add(new OrderShipped(orderId, DateTime.UtcNow));
 
-// Or store in the outbox for reliable delivery
-await outboxStore.Save(new OrderShipped(orderId, DateTime.UtcNow));
+// Or publish directly via the message bus (not transactional)
+await messageBus.Publish(new OrderShipped(orderId, DateTime.UtcNow));
 ```
 
-When using the outbox, events are stored as rows in the outbox table before being published. The default `IOutboxStore` commits through the package's own `OutboxDbContext`, in its own transaction — durable and broker-outage-safe, but **not** atomic with your business `SaveChanges`. For strict same-transaction atomicity, map `OutboxMessage` into your application `DbContext` (and attach `OutboxNotifyingInterceptor` to it) so business rows and outbox rows commit in one `SaveChanges` — see the [outbox documentation](https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern) for both setups. A background `OutboxProcessor` dispatches pending messages through the configured transport, retrying per `RetryPolicy` before dead-lettering.
+When using the outbox, events are stored as rows in the outbox table before being published. `IModuleOutbox<T>` stages the row on the module's own context, so it commits with your business data. The standalone `IOutboxStore` commits through the package's own `OutboxDbContext`, in its own transaction — durable and broker-outage-safe, but **not** atomic with your business `SaveChanges`. See the [outbox documentation](https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern) for both setups. A background `OutboxProcessor` dispatches pending messages through the configured transport, retrying per `RetryPolicy` before dead-lettering.
 
 ## Handling Events
 
@@ -107,20 +108,39 @@ public class OrderShippedHandler : IIntegrationEventHandler<OrderShipped>
 }
 ```
 
-Handlers are auto-discovered from the assemblies you provide in `MessagingOptions.Assemblies` and registered as scoped services. All registered handlers for an event type are invoked; with the inbox registered, each handler runs at most once per event.
+Handlers are auto-discovered from the assemblies you provide in `MessagingOptions.Assemblies` and registered as scoped services. All registered handlers for an event type are invoked; with the inbox registered, redeliveries skip completed handlers.
 
 ## Database setup
 
-The outbox and inbox tables live in the `OutboxDbContext` and `InboxDbContext` that ship with this package. The package itself is **provider-agnostic** — you pick the EF Core provider (SQL Server, PostgreSQL, SQLite, etc.) in your host project and generate the migrations once against your chosen provider.
+### Module contexts
 
-See [`Migrations/README.md`](https://github.com/adamwyatt34/Modulus/blob/main/src/Modulus.Messaging/Migrations/README.md) in the repository for the full workflow. The short version:
+Scaffolds register both stores after `AddDbContext` in each module. Module migrations create
+the tables. Include each consuming Infrastructure assembly in `MessagingOptions.Assemblies`.
 
 ```csharp
-builder.Services.AddModulusOutbox(o => o.UseSqlServer(connectionString));
-builder.Services.AddModulusInbox(o => o.UseSqlServer(connectionString));
+using Modulus.Messaging;
+
+services.AddModulusOutbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly,
+    global::Shop.Orders.Integration.AssemblyReference.Assembly);
+services.AddModulusInbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly);
+```
+
+Inject `IModuleOutbox<TPublisher>` with the publishing class as the type argument. `Add` queues
+events for the module's next save. Queue them in the command handler for atomicity. Events queued
+by domain handlers commit separately after the business save.
+
+### Standalone contexts
+
+See [`Migrations/README.md`](https://github.com/adamwyatt34/Modulus/blob/main/src/Modulus.Messaging/Migrations/README.md) in the repository for the full workflow. Set `MigrationsAssembly` to the host assembly so EF Core finds your migrations. Otherwise it searches `Modulus.Messaging` and the helper skips contexts without migrations.
+
+```csharp
+builder.Services.AddModulusOutbox(o =>
+    o.UseSqlServer(connectionString, b => b.MigrationsAssembly(typeof(Program).Assembly.GetName().Name)));
+builder.Services.AddModulusInbox(o =>
+    o.UseSqlServer(connectionString, b => b.MigrationsAssembly(typeof(Program).Assembly.GetName().Name)));
 
 var app = builder.Build();
-await app.UseModulusMessagingMigrationsAsync(); // applies pending migrations safely
+await app.UseModulusMessagingMigrationsAsync();
 app.Run();
 ```
 

@@ -93,6 +93,13 @@ For Catalog, `services.AddModuleOpenApi("catalog")` registers a document and `Wi
 
 If the CLI cannot find `src/BuildingBlocks.Infrastructure/OpenApi/ModuleOpenApiExtensions.cs`, it prints a note and generates the module for a host with a single OpenAPI document.
 
+### Messaging before 5.0.0
+
+When `Directory.Packages.props` pins `ModulusKit.Messaging` below 5, the CLI omits the two
+module registrations and prints the lines to add after `modulus upgrade`. Follow the
+[upgrade sequence](/messaging/outbox-pattern#solutions-scaffolded-before-5-0-0) before deploying them.
+A 5.0.0 prerelease includes these methods. For an MSBuild property, the CLI assumes the current API.
+
 ### Security pin for `System.Security.Cryptography.Pkcs`
 
 If `Directory.Packages.props` contains neither a version for `System.Security.Cryptography.Pkcs` nor an import, the CLI creates the module without the pin and prints a note. To pin the version for GHSA-846f-f764-76mx and GHSA-2fmv-rv2c-59x7, add both entries.

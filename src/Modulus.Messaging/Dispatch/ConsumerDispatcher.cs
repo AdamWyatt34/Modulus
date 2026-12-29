@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modulus.Messaging.Abstractions;
 using Modulus.Messaging.Diagnostics;
+using Modulus.Messaging.Inbox;
 using Modulus.Messaging.Internals;
 using Modulus.Messaging.Serialization;
 using Modulus.Messaging.Transports;
@@ -28,6 +30,7 @@ internal sealed class ConsumerDispatcher(
     MessagingOptions options,
     MessagingMetrics metrics)
 {
+    private readonly ConcurrentDictionary<Type, byte> _warned = new();
     private static readonly ActivitySource Source = new(MessagingDiagnostics.ActivitySourceName);
 
     public async Task<MessageDispatchResult> DispatchAsync(
@@ -119,7 +122,7 @@ internal sealed class ConsumerDispatcher(
 
         // Handlers whose reservation this dispatch already holds: a retry attempt must
         // re-execute them rather than see its own reservation as foreign and back off.
-        var reservedByThisDispatch = new HashSet<string>(StringComparer.Ordinal);
+        var reservedByThisDispatch = new Dictionary<string, ModuleInbox?>(StringComparer.Ordinal);
 
         if (options.ConsumerRetryMode == ConsumerRetryMode.Broker)
         {
@@ -194,7 +197,7 @@ internal sealed class ConsumerDispatcher(
         Type eventType,
         IIntegrationEvent integrationEvent,
         int maxAttempts,
-        HashSet<string> reservedByThisDispatch,
+        Dictionary<string, ModuleInbox?> reservedByThisDispatch,
         Activity? activity,
         CancellationToken cancellationToken)
     {
@@ -247,7 +250,7 @@ internal sealed class ConsumerDispatcher(
     private async Task HandleOnce(
         Type eventType,
         IIntegrationEvent @event,
-        HashSet<string> reservedByThisDispatch,
+        Dictionary<string, ModuleInbox?> reservedByThisDispatch,
         CancellationToken cancellationToken)
     {
         using var scope = scopeFactory.CreateScope();
@@ -256,22 +259,27 @@ internal sealed class ConsumerDispatcher(
         if (handlers.Count == 0)
             return;
 
-        var inboxStore = scope.ServiceProvider.GetService<IInboxStore>();
-
-        if (inboxStore is null)
-        {
-            // No inbox configured: direct execution with no deduplication.
-            foreach (var handler in handlers)
-                await HandleTimed(handler, @event, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        // Save is idempotent; re-delivery re-runs only the handlers that have not completed.
-        await inboxStore.Save(@event, cancellationToken).ConfigureAwait(false);
-
+        var modules = scope.ServiceProvider.GetServices<ModuleInbox>().ToArray();
+        var saved = new HashSet<Type>();
         foreach (var handler in handlers)
         {
-            if (!reservedByThisDispatch.Contains(handler.Name))
+            var module = modules.SingleOrDefault(entry => entry.Assemblies.Contains(handler.HandlerType.Assembly));
+            // Inbox saves and tracker clears must never touch the handler's pending changes.
+            using var inboxScope = module is null ? null : scopeFactory.CreateScope();
+            var inboxStore = ModuleInbox.Store(inboxScope?.ServiceProvider ?? scope.ServiceProvider, module);
+            if (inboxStore is null)
+            {
+                if (modules.Length > 0 && _warned.TryAdd(handler.HandlerType, 0))
+                    logger.LogWarning("Duplicates for {Handler} are undetected. Register its assembly with AddModulusInbox<TContext>.",
+                        handler.Name);
+                await HandleTimed(handler, @event, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            if (saved.Add(module?.Context ?? typeof(InboxDbContext)))
+                await inboxStore.Save(@event, cancellationToken).ConfigureAwait(false);
+
+            if (!reservedByThisDispatch.ContainsKey(handler.Name))
             {
                 var alreadyProcessed = await inboxStore
                     .HasBeenProcessed(@event.EventId, handler.Name, cancellationToken)
@@ -299,7 +307,7 @@ internal sealed class ConsumerDispatcher(
                     throw new InboxReservationPendingException(@event.EventId, handler.Name);
                 }
 
-                reservedByThisDispatch.Add(handler.Name);
+                reservedByThisDispatch.Add(handler.Name, module);
             }
 
             await HandleTimed(handler, @event, cancellationToken).ConfigureAwait(false);
@@ -335,21 +343,18 @@ internal sealed class ConsumerDispatcher(
     // outcome already decided by the caller, so each handler's release is isolated.
     private async Task ReleaseReservationsAsync(
         Guid eventId,
-        IReadOnlyCollection<string> handlerNames,
+        IReadOnlyDictionary<string, ModuleInbox?> reservations,
         CancellationToken cancellationToken)
     {
-        if (handlerNames.Count == 0)
-            return;
-
-        using var scope = scopeFactory.CreateScope();
-        var inboxStore = scope.ServiceProvider.GetService<IInboxStore>();
-        if (inboxStore is null)
-            return;
-
-        foreach (var handlerName in handlerNames)
+        foreach (var (handlerName, module) in reservations)
         {
             try
             {
+                using var scope = scopeFactory.CreateScope();
+                var inboxStore = ModuleInbox.Store(scope.ServiceProvider, module);
+                if (inboxStore is null)
+                    continue;
+
                 await inboxStore.ReleaseReservation(eventId, handlerName, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex)

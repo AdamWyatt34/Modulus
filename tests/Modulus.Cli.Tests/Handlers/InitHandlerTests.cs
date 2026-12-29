@@ -285,22 +285,19 @@ public class InitHandlerTests
         var program = _fs.ReadAllText(@"C:\work\EShop\src\EShop.WebApi\Program.cs");
         var firstTopLevelStatementIndex = program.IndexOf("var builder = WebApplication.CreateBuilder(args);", StringComparison.Ordinal);
         var messagingUsingIndex = program.IndexOf("using Modulus.Messaging;", StringComparison.Ordinal);
-        var migrationUsingIndex = program.IndexOf("using Modulus.Messaging.DependencyInjection;", StringComparison.Ordinal);
         var registrationIndex = program.IndexOf("AddModulusMessaging(builder.Configuration", StringComparison.Ordinal);
         var buildIndex = program.IndexOf("var app = builder.Build();", StringComparison.Ordinal);
-        var migrationIndex = program.IndexOf("app.UseModulusMessagingMigrationsAsync", StringComparison.Ordinal);
 
         // Usings must be in the header (C# rejects them after top-level statements).
         firstTopLevelStatementIndex.ShouldBeGreaterThan(-1);
         messagingUsingIndex.ShouldBeGreaterThan(-1);
         messagingUsingIndex.ShouldBeLessThan(firstTopLevelStatementIndex);
-        migrationUsingIndex.ShouldBeGreaterThan(-1);
-        migrationUsingIndex.ShouldBeLessThan(firstTopLevelStatementIndex);
 
-        // Service registration before Build(); only the migration call after it.
         registrationIndex.ShouldBeGreaterThan(-1);
         buildIndex.ShouldBeGreaterThan(registrationIndex);
-        migrationIndex.ShouldBeGreaterThan(buildIndex);
+
+        // Each module's own migrations create its outbox and inbox tables.
+        program.ShouldNotContain("UseModulusMessagingMigrationsAsync");
     }
 
     [Fact]
@@ -548,7 +545,7 @@ public class InitHandlerTests
         program.ShouldContain("json.SerializerOptions.Converters.Add(new JsonStringEnumConverter());");
         program.ShouldContain("if (ModuleOpenApiExtensions.IsGeneratingDocuments)\n    builder.Services.RemoveAll<IHostedService>();\n\nvar app = builder.Build();");
         program.ShouldContain("//       if (ModuleOpenApiExtensions.IsGeneratingDocuments)\n//           options.Transport = Transport.InMemory;");
-        program.ShouldContain("//   if (!ModuleOpenApiExtensions.IsGeneratingDocuments)\n//       await app.UseModulusMessagingMigrationsAsync();");
+        program.ShouldNotContain("UseModulusMessagingMigrationsAsync");
     }
 
     [Theory]

@@ -353,7 +353,9 @@ public abstract class BaseDbContext : DbContext, IUnitOfWork
 
         int result = await base.SaveChangesAsync(cancellationToken);
 
-        await DispatchDomainEvents(domainEvents, cancellationToken); // mediator.Publish per event
+        await DispatchDomainEvents(domainEvents, cancellationToken);
+        if (ChangeTracker.Entries<OutboxMessage>().Any(entry => entry.State == EntityState.Added))
+            result += await SaveChangesAsync(cancellationToken);
 
         return result;
     }
@@ -361,7 +363,7 @@ public abstract class BaseDbContext : DbContext, IUnitOfWork
 ```
 
 ::: info Events after save
-Domain events are dispatched **after** `base.SaveChangesAsync()` completes -- handlers observe committed state, and a failed save means no events are published. The flip side: work an event handler does is *not* part of the original save. Handlers that must write additional rows call `SaveChangesAsync` themselves (the scaffolded `IdempotentDomainEventHandler` decorator adds at-most-once tracking for exactly this pattern).
+Domain events are dispatched **after** `base.SaveChangesAsync()` completes -- handlers observe committed state, and a failed save means no events are published. The flip side: work an event handler does is *not* part of the original save. Queued outbox events trigger a second commit. A crash between commits loses them. Handlers writing other rows call `SaveChangesAsync` themselves (the scaffolded `IdempotentDomainEventHandler` decorator adds at-most-once tracking for exactly this pattern).
 :::
 
 ### EfRepository\<T, TId\>
@@ -475,6 +477,14 @@ modelBuilder.ApplyConfiguration(new OutboxMessageConsumerConfiguration());
 modelBuilder.ApplyConfiguration(new InboxConfiguration());
 modelBuilder.ApplyConfiguration(new InboxMessageConsumerConfiguration());
 ```
+
+Each module uses its own default schema. The [module registration](./module-anatomy) uses
+the Application and Integration assembly markers for publishing and the Application marker
+for consumption. The context's Infrastructure assembly is implicit in both calls.
+
+The outbox claim index covers `ProcessedAt`, `NextAttemptOnUtc`, `ScheduledOnUtc`, `ClaimedUntil`
+and `CreatedAt`, in that order. Limit `TraceParent` to 55 characters, `TraceState` to 512 and
+`ClaimedBy` to 100. The inbox retention index covers `OccurredOnUtc`.
 
 The outbox table stores integration events to be published; having it mapped in your module context is what enables the [same-transaction outbox configuration](/messaging/outbox-pattern#transactionality-the-two-configurations). The `OutboxMessageConsumer` table backs the scaffolded `IdempotentDomainEventHandler` decorator (at-most-once domain event handling), and the inbox tables track consumed integration events for idempotent processing. See [Outbox Pattern](/messaging/outbox-pattern) and [Inbox Pattern](/messaging/inbox-pattern) for details.
 

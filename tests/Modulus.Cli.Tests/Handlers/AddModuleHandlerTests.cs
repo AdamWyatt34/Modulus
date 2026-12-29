@@ -45,6 +45,54 @@ public class AddModuleHandlerTests
     }
 
     [Theory]
+    [InlineData("5.0.0", "SaveChangesAsync", "BaseDbContext.cs")]
+    [InlineData("5.0.0", "ChangeTracker.Entries<OutboxMessage>()", null)]
+    [InlineData("5.0.0", null, null)]
+    [InlineData("4.3.0", "SaveChangesAsync", "modulus upgrade")]
+    public async Task Messaging_upgrade_note_matches_base_context_and_version(string version, string? source, string? expected)
+    {
+        SeedModulusSolution();
+        _fs.SeedFile(@"C:\work\EShop\Directory.Packages.props", $"""
+            <Project><ItemGroup>
+              <PackageVersion Include="ModulusKit.Messaging" Version="{version}" />
+              <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.0" />
+            </ItemGroup></Project>
+            """);
+        if (source is not null)
+            _fs.SeedFile(@"C:\work\EShop\src\BuildingBlocks.Infrastructure\Persistence\BaseDbContext.cs", source);
+
+        (await CreateHandler().ExecuteAsync("Catalog", null, false)).ShouldBe(0);
+        var notes = _console.Lines.Where(line => line.StartsWith("Note:")).ToArray();
+        if (expected is null)
+            notes.ShouldBeEmpty();
+        else
+        {
+            var note = notes.Single();
+            note.ShouldContain(expected);
+            note.ShouldContain("https://adamwyatt34.github.io/Modulus/messaging/outbox-pattern#solutions-scaffolded-before-5-0-0");
+        }
+    }
+
+    [Theory]
+    [InlineData("4.3.0", false)]
+    [InlineData("5.0.0-alpha.1", true)]
+    [InlineData("$(KitVersion)", true)]
+    public async Task Module_registration_respects_messaging_major(string version, bool supported)
+    {
+        SeedModulusSolution();
+        _fs.SeedFile(@"C:\work\EShop\Directory.Packages.props", $"""
+            <Project><ItemGroup><PackageVersion Include="ModulusKit.Messaging" Version="{version}" /></ItemGroup></Project>
+            """);
+        (await CreateHandler().ExecuteAsync("Catalog", null, false)).ShouldBe(0);
+        var module = _fs.ReadAllText(@"C:\work\EShop\src\Modules\Catalog\src\Catalog.Infrastructure\CatalogModule.cs");
+        module.Contains("using Modulus.Messaging;").ShouldBe(supported);
+        module.Contains("AddModulusOutbox<CatalogDbContext>").ShouldBe(supported);
+        module.Contains("AddModulusInbox<CatalogDbContext>").ShouldBe(supported);
+        _console.Lines.Any(line => line.Contains("modulus upgrade") && line.Contains("AddModulusInbox")
+            && line.Contains("AddModulusOutbox")).ShouldBe(!supported);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ExecuteAsync_WithoutCentralPkcsVersion_OmitsSecurityPin(bool noEndpoints)

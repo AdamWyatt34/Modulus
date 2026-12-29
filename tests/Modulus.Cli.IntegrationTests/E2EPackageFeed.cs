@@ -1,24 +1,25 @@
 namespace Modulus.Cli.IntegrationTests;
 
 /// <summary>
-/// Points scaffolded solutions at a locally packed ModulusKit feed so E2E tests exercise
-/// HEAD packages instead of nuget.org. Controlled by two environment variables:
-/// <c>MODULUS_E2E_FEED</c> (path to a folder of .nupkg files, produced by
-/// <c>scripts/New-E2EFeed.ps1</c> or the CI pack step) and
-/// <c>MODULUS_E2E_PACKAGE_VERSION</c> (the version those packages were packed as).
-/// When either is unset the tests fall back to nuget.org and the CLI's own version,
-/// which is the post-publish smoke path.
+/// Points scaffolds at SDK 10 and at the feed packed by <c>scripts/New-E2EFeed.ps1</c>, or at nuget.org
+/// when no feed is set.
 /// </summary>
 internal static class E2EPackageFeed
 {
     /// <summary>
-    /// If a local feed is configured, writes a nuget.config into <paramref name="workspaceRoot"/>
-    /// (NuGet config discovery walks up from the scaffolded solution, so this governs its restore)
-    /// and returns the package version to pass as <c>modulusKitVersion</c>. Returns null when no
-    /// feed is configured.
+    /// Pins SDK 10 in the workspace. Returns the version for the local feed when both
+    /// MODULUS_E2E_FEED and MODULUS_E2E_PACKAGE_VERSION are set, otherwise null for nuget.org.
     /// </summary>
     public static string? Configure(string workspaceRoot)
     {
+        File.WriteAllText(
+            Path.Combine(workspaceRoot, "global.json"),
+            """{ "sdk": { "version": "10.0.100", "rollForward": "latestFeature" } }""");
+
+        // Paths inherited from dotnet test can hang SDK 10 by loading targets from the test SDK.
+        Environment.SetEnvironmentVariable("MSBuildSDKsPath", null);
+        Environment.SetEnvironmentVariable("MSBuildExtensionsPath", null);
+
         var feed = Environment.GetEnvironmentVariable("MODULUS_E2E_FEED");
         var version = Environment.GetEnvironmentVariable("MODULUS_E2E_PACKAGE_VERSION");
 
