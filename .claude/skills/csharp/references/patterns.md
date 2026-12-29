@@ -76,7 +76,7 @@ public record ListUsersQuery(int Page, int PageSize) : IQuery<IReadOnlyList<User
 // Domain events — in-process only
 public record UserCreatedDomainEvent(Guid UserId) : IDomainEvent;
 
-// Integration events — cross-module via MassTransit (see the masstransit skill)
+// Integration events — cross-module, sent through the outbox
 public record UserCreatedEvent(Guid UserId, string Email) : IIntegrationEvent;
 ```
 

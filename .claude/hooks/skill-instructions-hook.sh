@@ -10,7 +10,6 @@ Before writing any code, complete these steps in order:
    - csharp
    - xunit
    - fluent-validation
-   - masstransit
    - ef-core
    - roslyn
    - system-commandline
@@ -33,7 +32,6 @@ Sample output:
 - csharp: LOAD - building components
 - xunit: SKIP - not needed for this task
 - fluent-validation: LOAD - building components
-- masstransit: SKIP - not needed for this task
 
 Then call:
 > Skill(csharp)
