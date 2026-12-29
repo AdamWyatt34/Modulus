@@ -99,6 +99,8 @@ internal static class ResourceManifest
         // now wired (ModuleNameModule.cs.template).
         ["Modulus.Templates.templates.init.building_blocks.infrastructure.Persistence.AuditableEntityInterceptor.cs.template"]
             = "init/src/BuildingBlocks.Infrastructure/Persistence/AuditableEntityInterceptor.cs.template",
+        ["Modulus.Templates.templates.init.building_blocks.infrastructure.Persistence.UtcDateTimeConverter.cs.template"]
+            = "init/src/BuildingBlocks.Infrastructure/Persistence/UtcDateTimeConverter.cs.template",
         ["Modulus.Templates.templates.init.building_blocks.infrastructure.Persistence.EfRepository.cs.template"]
             = "init/src/BuildingBlocks.Infrastructure/Persistence/EfRepository.cs.template",
         ["Modulus.Templates.templates.init.building_blocks.infrastructure.Registration.IModuleRegistration.cs.template"]

@@ -222,13 +222,20 @@ public sealed class EntityGenerator
 
         foreach (var prop in o.Properties)
         {
+            var nullable = prop.Type.EndsWith('?');
+            var isString = prop.Type.TrimEnd('?').Equals("string", StringComparison.OrdinalIgnoreCase);
+
+            if (nullable && !isString)
+                continue;
+
             sb.AppendLine();
             sb.Append($"        builder.Property(e => e.{prop.Name})");
 
-            if (prop.Type.Equals("string", StringComparison.OrdinalIgnoreCase))
+            if (isString)
             {
                 sb.AppendLine();
-                sb.AppendLine("            .IsRequired()");
+                if (!nullable)
+                    sb.AppendLine("            .IsRequired()");
                 sb.AppendLine("            .HasMaxLength(200);");
             }
             else

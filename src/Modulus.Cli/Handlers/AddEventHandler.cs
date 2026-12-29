@@ -116,7 +116,7 @@ public sealed class AddEventHandler(
 
         console.WriteLine("");
         console.WriteLine("  Next steps:");
-        console.WriteLine($"    1. Publish it from a handler via IMessageBus.Publish(new {eventName}(...))");
+        console.WriteLine($"    1. Queue it in a handler with IModuleOutbox<THandler>.Add(new {eventName}(...))");
         console.WriteLine($"    2. Add a consumer in another module: modulus add-consumer {eventName} --module <ModuleName>");
 
         return Task.FromResult(0);

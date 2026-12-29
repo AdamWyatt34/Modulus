@@ -140,6 +140,56 @@ public sealed class ModuleOutboxTests : IDisposable
     }
 
     [Fact]
+    public async Task Health_check_counts_the_other_outboxes_when_one_fails()
+    {
+        await using var provider = Services().BuildServiceProvider();
+        await Seed<ShippingContext>(provider, 2);
+
+        var health = await CheckBacklog(provider);
+
+        health.Status.ShouldBe(HealthStatus.Unhealthy);
+        health.Description.ShouldNotBeNull().ShouldContain(nameof(OrdersContext));
+        health.Description.ShouldNotContain(nameof(ShippingContext));
+        health.Exception.ShouldBeOfType<SqliteException>();
+        health.Data["pending:ShippingContext"].ShouldBe(2);
+        health.Data.ShouldNotContainKey("pending");
+    }
+
+    [Fact]
+    public async Task Health_check_names_every_outbox_that_fails()
+    {
+        await using var provider = Services().BuildServiceProvider();
+
+        var health = await CheckBacklog(provider);
+
+        health.Status.ShouldBe(HealthStatus.Unhealthy);
+        health.Description.ShouldNotBeNull().ShouldContain(nameof(OrdersContext));
+        health.Description.ShouldContain(nameof(ShippingContext));
+        health.Exception.ShouldBeOfType<AggregateException>().InnerExceptions.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Health_check_stops_at_the_first_outbox_once_cancelled()
+    {
+        await using var provider = Services().BuildServiceProvider();
+        await Seed<OrdersContext>(provider, 0);
+        await Seed<ShippingContext>(provider, 0);
+
+        var health = await CheckBacklog(provider, new CancellationToken(canceled: true));
+
+        health.Status.ShouldBe(HealthStatus.Unhealthy);
+        health.Description.ShouldNotBeNull().ShouldContain(nameof(OrdersContext));
+        health.Description.ShouldNotContain(nameof(ShippingContext));
+    }
+
+    private static Task<HealthCheckResult> CheckBacklog(IServiceProvider provider, CancellationToken cancellationToken = default)
+        => ActivatorUtilities.CreateInstance<OutboxBacklogHealthCheck>(provider, new ModulusMessagingHealthCheckOptions())
+            .CheckHealthAsync(new HealthCheckContext
+            {
+                Registration = new HealthCheckRegistration("outbox", _ => null!, HealthStatus.Unhealthy, tags: null),
+            }, cancellationToken);
+
+    [Fact]
     public async Task Broken_module_waits_for_poll_interval_while_other_module_drains()
     {
         await using var provider = Services().BuildServiceProvider();

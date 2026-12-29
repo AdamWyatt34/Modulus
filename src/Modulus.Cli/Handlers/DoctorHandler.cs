@@ -1,10 +1,11 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Modulus.Cli.Infrastructure;
 
 namespace Modulus.Cli.Handlers;
 
-public sealed class DoctorHandler(
+public sealed partial class DoctorHandler(
     IFileSystem fileSystem,
     IConsoleOutput console,
     SolutionFinder solutionFinder)
@@ -470,19 +471,13 @@ public sealed class DoctorHandler(
 
         foreach (var programFile in programFiles)
         {
-            // Ignore commented-out lines before matching: the scaffold's own Program.cs.template
-            // ships the whole outbox/inbox + migration guidance block commented out by default,
-            // and `Contains` doesn't know the difference between a real call and prose inside a
-            // `//` line mentioning the same method name. Left unfiltered, a pristine scaffold
-            // could accidentally "pass" only because both mentions are commented (no real
-            // signal either way), and — the actual bug — a solution that later uncomments the
-            // real registration but forgets to uncomment the migration call would still see the
-            // commented-out mention of UseModulusMessagingMigrationsAsync and wrongly pass.
+            // Hosts keep commented-out registration guidance, so a mention inside a `//` line must count
+            // neither as a registration nor as a migration call.
             var content = StripCommentedLines(fileSystem.ReadAllText(programFile));
-            var usesOutboxOrInbox = content.Contains("AddModulusOutbox", StringComparison.Ordinal)
-                || content.Contains("AddModulusInbox", StringComparison.Ordinal);
 
-            if (!usesOutboxOrInbox)
+            // AddModulusOutbox<TContext> and AddModulusInbox<TContext> use a module's own tables, which the
+            // module's migrations create. Only the non-generic calls need the host to migrate.
+            if (!StandaloneRegistration().IsMatch(content))
             {
                 continue;
             }
@@ -490,7 +485,7 @@ public sealed class DoctorHandler(
             var callsMigration = content.Contains("UseModulusMessagingMigrationsAsync", StringComparison.Ordinal);
             if (!callsMigration)
             {
-                results.Add(new DoctorCheckResult(checkName, DoctorStatus.Warn, $"'{programFile}' registers AddModulusOutbox/AddModulusInbox but never calls UseModulusMessagingMigrationsAsync; pending outbox/inbox migrations will not be applied at startup."));
+                results.Add(new DoctorCheckResult(checkName, DoctorStatus.Warn, $"'{programFile}' registers a standalone outbox or inbox but never calls UseModulusMessagingMigrationsAsync; pending outbox/inbox migrations will not be applied at startup."));
             }
         }
 
@@ -501,6 +496,9 @@ public sealed class DoctorHandler(
 
         return results;
     }
+
+    [GeneratedRegex(@"\bAddModulus(Outbox|Inbox)\s*\(")]
+    private static partial Regex StandaloneRegistration();
 
     /// <summary>
     /// Removes every line whose first non-whitespace characters are <c>//</c>. A line-oriented

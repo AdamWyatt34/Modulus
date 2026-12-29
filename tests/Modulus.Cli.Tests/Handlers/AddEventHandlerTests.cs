@@ -44,6 +44,17 @@ public class AddEventHandlerTests
     }
 
     [Fact]
+    public async Task AddEvent_next_steps_recommend_the_outbox()
+    {
+        SeedModulusSolutionWithModule();
+
+        await CreateHandler().ExecuteAsync("OrderShipped", "Orders", @"C:\work\EShop\EShop.slnx", null);
+
+        _console.Lines.ShouldContain(line => line.Contains("IModuleOutbox<THandler>.Add(new OrderShipped(...))"));
+        _console.Lines.ShouldNotContain(line => line.Contains("IMessageBus"));
+    }
+
+    [Fact]
     public async Task AddEvent_event_has_correct_namespace()
     {
         SeedModulusSolutionWithModule();

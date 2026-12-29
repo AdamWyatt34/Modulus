@@ -319,7 +319,8 @@ public class HandlerRegistrationGeneratorTests
         generatedSource.ShouldContain("ICommandHandler<global::TestApp.PlaceOrderCommand, global::TestApp.OrderId>, global::TestApp.PlaceOrderCommandHandler>");
         generatedSource.ShouldContain("IQueryHandler<global::TestApp.GetOrderQuery, global::TestApp.OrderDto>, global::TestApp.GetOrderQueryHandler>");
         generatedSource.ShouldContain("IDomainEventHandler<global::TestApp.OrderCreatedEvent>, global::TestApp.OrderCreatedEventHandler>");
-        generatedSource.ShouldContain("IIntegrationEventHandler<global::TestApp.PaymentCompletedEvent>, global::TestApp.PaymentCompletedHandler>");
+        // AddModulusMessaging may already have registered this handler, and a duplicate would run it twice.
+        generatedSource.ShouldContain("services.TryAddEnumerable(ServiceDescriptor.Scoped<global::Modulus.Messaging.Abstractions.IIntegrationEventHandler<global::TestApp.PaymentCompletedEvent>, global::TestApp.PaymentCompletedHandler>());");
         generatedSource.ShouldContain("IValidator<global::TestApp.CreateOrderCommand>, global::TestApp.CreateOrderCommandValidator>");
 
         var errors = outputCompilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToList();

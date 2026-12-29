@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using {{RootNamespace}}.BuildingBlocks.Infrastructure.Persistence;
 using {{RootNamespace}}.{{ModuleName}}.Application.Data;
 
 namespace {{RootNamespace}}.{{ModuleName}}.Infrastructure.Persistence;
@@ -18,6 +19,12 @@ public sealed class {{ModuleName}}ReadOnlyDbContext : DbContext, IQueryDb
     {
         base.OnConfiguring(optionsBuilder);
         optionsBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
+    }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
     }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

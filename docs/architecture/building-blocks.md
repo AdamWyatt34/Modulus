@@ -338,6 +338,12 @@ public abstract class BaseDbContext : DbContext, IUnitOfWork
     public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
     public DbSet<InboxMessageConsumer> InboxMessageConsumers => Set<InboxMessageConsumer>();
 
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        base.ConfigureConventions(configurationBuilder);
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
@@ -365,6 +371,20 @@ public abstract class BaseDbContext : DbContext, IUnitOfWork
 ::: info Events after save
 Domain events are dispatched **after** `base.SaveChangesAsync()` completes -- handlers observe committed state, and a failed save means no events are published. The flip side: work an event handler does is *not* part of the original save. Queued outbox events trigger a second commit. A crash between commits loses them. Handlers writing other rows call `SaveChangesAsync` themselves (the scaffolded `IdempotentDomainEventHandler` decorator adds at-most-once tracking for exactly this pattern).
 :::
+
+### UtcDateTimeConverter
+
+SQL Server does not store whether a `DateTime` is UTC. Without a conversion, a UTC value is read back as unspecified, the API returns it without a `Z`, and clients take it for local time. This converter marks every `DateTime` as UTC when it is read, and converts local values to UTC when they are saved:
+
+```csharp
+public sealed class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
+    value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : value,
+    value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
+```
+
+`BaseDbContext` and each module's read-only context apply it in `ConfigureConventions`. Use `DateOnly` for calendar dates such as a birthday, and `DateTimeOffset` where the offset matters.
+
+To add it to an older solution, put the class in `BuildingBlocks.Infrastructure/Persistence` and copy the `ConfigureConventions` override above into `BaseDbContext` and into every `{Module}ReadOnlyDbContext`. The column type stays the same, so no migration is needed. First check that no `DateTime` column holds local times, because they would be reported as UTC.
 
 ### EfRepository\<T, TId\>
 
@@ -504,6 +524,7 @@ The outbox table stores integration events to be published; having it mapped in 
 | `PaginationQuery` | BuildingBlocks.Application | Paginated query base record |
 | `PagedResult<T>` | BuildingBlocks.Application | Paginated result container |
 | `BaseDbContext` | BuildingBlocks.Infrastructure | DbContext with UnitOfWork, outbox/inbox tables, post-save event dispatch |
+| `UtcDateTimeConverter` | BuildingBlocks.Infrastructure | Marks `DateTime` values as UTC when they are read |
 | `EfRepository<T, TId>` | BuildingBlocks.Infrastructure | Generic EF Core repository |
 | `AuditableEntityInterceptor` | BuildingBlocks.Infrastructure | Sets audit timestamps (attach to your DbContext) |
 | `IdempotentDomainEventHandler<T>` | BuildingBlocks.Infrastructure | At-most-once decorator for domain event handlers |

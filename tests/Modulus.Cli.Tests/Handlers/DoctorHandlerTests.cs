@@ -426,6 +426,38 @@ public class DoctorHandlerTests
         _console.SuccessLines.ShouldContain(l => l.Contains("MigrationGuidance"));
     }
 
+    [Theory]
+    [InlineData("AddModulusOutbox<OrdersDbContext>(typeof(PlaceOrder).Assembly)")]
+    [InlineData("AddModulusInbox<OrdersDbContext>()")]
+    public async Task Doctor_module_registration_in_Program_does_not_warn(string registration)
+    {
+        SeedHealthySolution();
+        _fs.SeedFile(
+            Path.Combine(SolutionRoot, "src", "EShop.WebApi", "Program.cs"),
+            $"builder.Services.{registration};\napp.Run();\n");
+        var handler = CreateHandler();
+
+        var result = await handler.ExecuteAsync(Slnx, json: false, strict: true);
+
+        result.ShouldBe(0);
+        _console.SuccessLines.ShouldContain(l => l.Contains("MigrationGuidance"));
+    }
+
+    [Fact]
+    public async Task Doctor_standalone_inbox_beside_module_outbox_still_warns()
+    {
+        SeedHealthySolution();
+        _fs.SeedFile(
+            Path.Combine(SolutionRoot, "src", "EShop.WebApi", "Program.cs"),
+            "builder.Services.AddModulusOutbox<OrdersDbContext>();\n" +
+            "builder.Services.AddModulusInbox(o => o.UseSqlServer(\"...\"));\napp.Run();\n");
+        var handler = CreateHandler();
+
+        await handler.ExecuteAsync(Slnx, json: false, strict: false);
+
+        _console.Lines.ShouldContain(l => l.Contains("MigrationGuidance") && l.Contains("UseModulusMessagingMigrationsAsync"));
+    }
+
     [Fact]
     public async Task Doctor_pristine_scaffold_with_commented_out_guidance_does_not_warn()
     {

@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
 
 namespace SampleApp.WebApi.Middleware;
@@ -15,6 +16,20 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         Exception exception,
         CancellationToken cancellationToken)
     {
+        // In Development, ASP.NET Core throws for a request it cannot bind instead of answering 400 itself.
+        if (exception is BadHttpRequestException badRequest)
+        {
+            httpContext.Response.StatusCode = badRequest.StatusCode;
+            await httpContext.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Status = badRequest.StatusCode,
+                Title = ReasonPhrases.GetReasonPhrase(badRequest.StatusCode),
+                Detail = badRequest.Message,
+            }, cancellationToken);
+
+            return true;
+        }
+
         logger.LogError(exception, "Unhandled exception occurred: {Message}", exception.Message);
 
         var problemDetails = new ProblemDetails

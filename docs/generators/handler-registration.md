@@ -58,12 +58,17 @@ public static class ModulusHandlerRegistrations
         // Domain Events
         services.AddScoped<IDomainEventHandler<ProductCreated>, ProductCreatedHandler>();
 
+        // Integration Events
+        services.TryAddEnumerable(ServiceDescriptor.Scoped<IIntegrationEventHandler<OrderPlaced>, OrderPlacedHandler>());
+
         return services;
     }
 }
 ```
 
 The registrations are sorted by category and then alphabetically by fully qualified name for deterministic output.
+
+`AddModulusMessaging` also registers the integration event handlers in its `Assemblies`. Both skip a handler that is already registered, so it runs once per delivery whichever you call first.
 
 ## Usage
 

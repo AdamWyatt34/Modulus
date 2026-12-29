@@ -95,6 +95,24 @@ public class AddModuleHandlerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task ReadOnlyContext_uses_the_utc_converter_only_where_the_solution_has_it(bool hasConverter)
+    {
+        SeedModulusSolution();
+        if (hasConverter)
+            _fs.SeedFile(@"C:\work\EShop\src\BuildingBlocks.Infrastructure\Persistence\UtcDateTimeConverter.cs", "");
+
+        (await CreateHandler().ExecuteAsync("Catalog", null, false)).ShouldBe(0);
+
+        var context = _fs.ReadAllText(@"C:\work\EShop\src\Modules\Catalog\src\Catalog.Infrastructure\Persistence\CatalogReadOnlyDbContext.cs");
+        context.Contains("UtcDateTimeConverter").ShouldBe(hasConverter);
+        context.Contains("ConfigureConventions").ShouldBe(hasConverter);
+        context.ShouldContain("UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);");
+        context.ShouldContain("modelBuilder.HasDefaultSchema(\"catalog\");");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task ExecuteAsync_WithoutCentralPkcsVersion_OmitsSecurityPin(bool noEndpoints)
     {
         SeedModulusSolution();
