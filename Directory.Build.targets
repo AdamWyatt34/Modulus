@@ -20,13 +20,7 @@
        conditions evaluate. -->
   <PropertyGroup Condition="'$(IsPackable)' != 'false' and '$(IsTestProject)' != 'true'">
     <EnablePackageValidation>true</EnablePackageValidation>
-    <PackageValidationBaselineVersion Condition="'$(PackAsTool)' != 'true' and '$(NoPackageBaseline)' != 'true'">4.3.0</PackageValidationBaselineVersion>
+    <PackageValidationBaselineVersion Condition="'$(PackAsTool)' != 'true' and '$(NoPackageBaseline)' != 'true'">5.0.0</PackageValidationBaselineVersion>
   </PropertyGroup>
-
-  <!-- Suppresses PKV006: the 4.3.0 baseline has a net8.0 build that these packages lack. Pack fails on an
-       unneeded suppression, so delete this item and its file when the baseline reaches 5.0.0. -->
-  <ItemGroup Condition="'$(PackageValidationBaselineVersion)' != '' and '$(TargetFrameworks)' != ''">
-    <ApiCompatSuppressionFile Include="$(MSBuildThisFileDirectory)CompatibilitySuppressions.xml" />
-  </ItemGroup>
 
 </Project>

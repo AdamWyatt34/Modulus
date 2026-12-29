@@ -17,6 +17,9 @@ Modulus.Messaging.Abstractions.IIntegrationEventHandler<TEvent>.Handle(TEvent ev
 Modulus.Messaging.Abstractions.IMessageBus
 Modulus.Messaging.Abstractions.IMessageBus.Publish<TEvent>(TEvent event, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Modulus.Messaging.Abstractions.IMessageBus.PublishScheduled<TEvent>(TEvent event, System.DateTimeOffset enqueueAtUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Modulus.Messaging.Abstractions.IModuleOutbox<TPublisher>
+Modulus.Messaging.Abstractions.IModuleOutbox<TPublisher>.Add(Modulus.Messaging.Abstractions.IIntegrationEvent! event) -> void
+Modulus.Messaging.Abstractions.IModuleOutbox<TPublisher>.Add(Modulus.Messaging.Abstractions.IIntegrationEvent! event, System.DateTimeOffset enqueueAtUtc) -> void
 Modulus.Messaging.Abstractions.IOutboxAdminStore
 Modulus.Messaging.Abstractions.IOutboxAdminStore.CountProcessedAsync(System.DateTime olderThanUtc, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 Modulus.Messaging.Abstractions.IOutboxAdminStore.GetFailedAsync(int maxAttempts, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Modulus.Messaging.Abstractions.OutboxMessage!>!>!
