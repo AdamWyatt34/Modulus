@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [5.0.1] - 2026-12-29
+
+Coordinated release of all ten packages at 5.0.1. Fixes scaffolding, CLI and messaging bugs found in 5.0.0. The libraries have no API changes.
 
 ### Fixed
 
@@ -13,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `modulus doctor` no longer warns about a missing `UseModulusMessagingMigrationsAsync()` call when `Program.cs` registers a module outbox or inbox with `AddModulusOutbox<TContext>` or `AddModulusInbox<TContext>`.
 - An integration event handler runs once per delivery when the host calls both `AddModulusHandlers()` and `AddModulusMessaging`. Previously a handler without an inbox ran twice.
 - `AddModulusMessaging` no longer requires a broker connection while `dotnet ef` runs. Previously `modulus add-migration` failed with `ConnectionString is required` when a broker transport was selected and its connection string was empty.
-- `modulus add-entity` leaves nullable properties optional. Previously `Email:string?` became a `NOT NULL` column.
+- `modulus add-entity` leaves nullable properties optional. Previously `Email:string?` became a `NOT NULL` column. Entities generated earlier keep the `IsRequired()` call. To make such a column optional, delete the call and add a migration.
 - `modulus add-event` recommends `IModuleOutbox<THandler>.Add`. Previously it recommended `IMessageBus.Publish`, which skips the outbox.
 - New solutions read `DateTime` values back as UTC, so the API returns them with a `Z`. Existing solutions can [add the converter](docs/architecture/building-blocks.md#utcdatetimeconverter). It needs no migration.
 - New solutions answer a malformed request with 400 in Development, as they already did in other environments. Previously `GlobalExceptionHandler` turned it into a 500. Existing solutions can copy the `BadHttpRequestException` branch from the [current template](src/Modulus.Templates/templates/init/host/Middleware/GlobalExceptionHandler.cs.template).
@@ -291,6 +293,7 @@ Coordinated release of all nine packages at 2.0.0 — the scaffolded `Directory.
   - Entity Framework Core outbox implementation (`EfOutboxStore`)
   - Automatic handler discovery and consumer adapter registration
 
+[5.0.1]: https://github.com/adamwyatt34/Modulus/compare/messaging-v5.0.0...messaging-v5.0.1
 [5.0.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.3.0...messaging-v5.0.0
 [4.3.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.2.0...messaging-v4.3.0
 [4.2.0]: https://github.com/adamwyatt34/Modulus/compare/messaging-v4.1.0...messaging-v4.2.0
