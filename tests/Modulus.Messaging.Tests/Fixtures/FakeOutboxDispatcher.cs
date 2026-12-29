@@ -5,9 +5,7 @@ namespace Modulus.Messaging.Tests.Fixtures;
 /// <summary>Records DispatchPendingAsync calls; can be told to throw on the next call(s).</summary>
 public sealed class FakeOutboxDispatcher : IOutboxDispatcher
 {
-    // Plain object monitor, not System.Threading.Lock: that type is net9.0+ only and this suite
-    // multi-targets net8.0;net10.0.
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
     private readonly Queue<int> _results = new();
     private int _throwCount;
     private Exception? _exception;

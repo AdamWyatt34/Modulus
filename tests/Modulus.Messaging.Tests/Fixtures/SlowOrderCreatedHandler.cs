@@ -8,9 +8,7 @@ namespace Modulus.Messaging.Tests.Fixtures;
 /// </summary>
 public class SlowOrderCreatedHandler(TimeSpan? delay = null) : IIntegrationEventHandler<TestOrderCreatedEvent>
 {
-    // Plain object monitor, not System.Threading.Lock: that type is net9.0+ only and this suite
-    // multi-targets net8.0;net10.0.
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
 
     public List<TestOrderCreatedEvent> HandledEvents { get; } = [];
 
