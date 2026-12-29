@@ -110,6 +110,13 @@ public class TemplateEngineModuleTests
         var outputs = engine.GenerateModule(CreateOptions());
 
         var module = outputs.Single(o => o.RelativePath == "src/Catalog.Infrastructure/CatalogModule.cs");
+        outputs.Single(o => o.RelativePath == "src/Catalog.Integration/AssemblyReference.cs")
+            .Content.ShouldContain("namespace EShop.Catalog.Integration;");
+        outputs.Single(o => o.RelativePath == "src/Catalog.Application/Catalog.Application.csproj")
+            .Content.ShouldContain("Catalog.Integration.csproj");
+        module.Content.ShouldContain("using Modulus.Messaging;");
+        module.Content.ShouldContain("AddModulusOutbox<CatalogDbContext>(global::EShop.Catalog.Application.AssemblyReference.Assembly, global::EShop.Catalog.Integration.AssemblyReference.Assembly)");
+        module.Content.ShouldContain("AddModulusInbox<CatalogDbContext>(global::EShop.Catalog.Application.AssemblyReference.Assembly)");
         module.Content.ShouldContain("using Modulus.Messaging.Outbox;");
         module.Content.ShouldContain("sp.GetService<OutboxNotifyingInterceptor>()");
         module.Content.ShouldContain("options.AddInterceptors(outboxInterceptor);");

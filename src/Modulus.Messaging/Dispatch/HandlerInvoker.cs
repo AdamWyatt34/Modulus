@@ -25,6 +25,7 @@ internal static class HandlerInvoker
         where TEvent : class, IIntegrationEvent
         => provider.GetServices<IIntegrationEventHandler<TEvent>>()
             .Select(handler => new HandlerDescriptor(
+                handler.GetType(),
                 // FullName, not the simple Name: two modules each defining their own
                 // "OrderPlacedHandler" — the natural naming in this architecture — would
                 // otherwise share one inbox idempotency key, so the first to complete marks

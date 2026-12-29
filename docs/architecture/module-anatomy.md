@@ -36,7 +36,7 @@ src/Modules/Catalog/
 │   │       ├── CatalogReadOnlyDbContext.cs
 │   │       ├── Configurations/                  # (add-entity: ProductConfiguration.cs)
 │   │       └── Repositories/                    # (add-entity: ProductRepository.cs)
-│   └── Catalog.Integration/                     # (add-event: OrderPlaced.cs etc.)
+│   └── Catalog.Integration/                     # AssemblyReference.cs and event contracts
 └── tests/
     ├── Catalog.Tests.Unit/
     ├── Catalog.Tests.Integration/
@@ -62,7 +62,7 @@ The arrows represent the project references the scaffold creates. Note the direc
 | Layer | References | Must Not Reference |
 |---|---|---|
 | **Domain** | BuildingBlocks.Domain | Application, Infrastructure, Api, any other module |
-| **Application** | Domain, BuildingBlocks.Application | Infrastructure, Api, any other module |
+| **Application** | Domain, its own Integration, BuildingBlocks.Application | Infrastructure, Api, any other module |
 | **Infrastructure** | Application, Domain, Api, BuildingBlocks.Infrastructure | Any other module (except its Integration project) |
 | **Api** | Application, BuildingBlocks.Infrastructure (for `IEndpoint`/`ApiResults`) | Infrastructure, Domain (direct), any other module |
 | **Integration** | BuildingBlocks.Integration | Domain, Application, Infrastructure, Api |
@@ -227,7 +227,7 @@ Each `IEndpoint` class is discovered by reflection in `CatalogEndpointRegistrati
 
 ### Integration
 
-The Integration layer is the module's public contract. It contains **only** integration event record types -- no handlers, no logic, no services. Other modules reference this project to consume events published by this module.
+The Integration layer is the module's public contract. It contains an `AssemblyReference` marker and integration event records -- no handlers, no logic, no services. Other modules reference this project to consume events published by this module.
 
 **Contains:**
 
@@ -260,6 +260,8 @@ public interface IModuleRegistration
 The scaffolded `CatalogModule` registers the module's DbContexts and services and hands endpoint mapping to the Api layer:
 
 ```csharp
+using Modulus.Messaging;
+
 public sealed class CatalogModule : IModuleRegistration
 {
     public static IServiceCollection ConfigureServices(IServiceCollection services, IConfiguration configuration)
@@ -280,6 +282,10 @@ public sealed class CatalogModule : IModuleRegistration
         // Keyed to the module's command assembly: UnitOfWorkBehavior saves this DbContext,
         // and only this one, after Catalog commands.
         services.AddModuleUnitOfWork<CatalogDbContext>(global::EShop.Catalog.Application.AssemblyReference.Assembly);
+
+        services.AddModulusOutbox<CatalogDbContext>(global::EShop.Catalog.Application.AssemblyReference.Assembly,
+            global::EShop.Catalog.Integration.AssemblyReference.Assembly);
+        services.AddModulusInbox<CatalogDbContext>(global::EShop.Catalog.Application.AssemblyReference.Assembly);
 
         services.AddDbContext<CatalogReadOnlyDbContext>(options =>
             options.UseSqlServer(configuration.GetConnectionString("Default")));
@@ -319,7 +325,7 @@ The following rules are enforced by architecture tests using NetArchTest. Every 
 1. **Domain has no outward dependencies** -- Domain must not reference Application, Infrastructure, Api, or any other module.
 2. **Application does not reference Infrastructure** -- Application defines interfaces; Infrastructure implements them.
 3. **No cross-module references** -- A module must not reference another module's Domain, Application, Infrastructure, or Api projects. Only Integration projects may be referenced.
-4. **Integration contains only event types** -- Integration projects must not contain handlers, services, or any logic.
+4. **Integration contains event contracts and the assembly marker** -- Integration projects must not contain handlers, services, or any logic.
 5. **Domain events stay internal** -- `IDomainEvent` implementations are internal to the module. Cross-module communication uses `IIntegrationEvent` types from the Integration project.
 
 ::: info Learn more

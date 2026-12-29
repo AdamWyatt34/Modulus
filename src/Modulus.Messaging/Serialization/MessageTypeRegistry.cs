@@ -11,6 +11,8 @@ namespace Modulus.Messaging.Serialization;
 /// </summary>
 internal sealed class MessageTypeRegistry
 {
+    internal IEnumerable<Type> EventTypes => _namesByType.Keys;
+
     private readonly Dictionary<string, Type> _typesByName;
     private readonly Dictionary<Type, string> _namesByType;
 
@@ -50,7 +52,7 @@ internal sealed class MessageTypeRegistry
                     $"Integration event types '{existing.AssemblyQualifiedName}' and " +
                     $"'{type.AssemblyQualifiedName}' both resolve to the wire name '{name}'. " +
                     "Integration event type names (Type.FullName) must be unique across every " +
-                    "assembly registered in MessagingOptions.Assemblies.");
+                    "assembly registered in MessagingOptions.Assemblies or AddModulusOutbox<TContext>.");
             }
 
             _typesByName.Add(name, type);

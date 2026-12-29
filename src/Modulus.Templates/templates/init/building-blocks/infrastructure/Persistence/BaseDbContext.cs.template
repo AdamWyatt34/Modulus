@@ -38,6 +38,11 @@ public abstract class BaseDbContext : DbContext, IUnitOfWork
 
         await DispatchDomainEvents(domainEvents, cancellationToken);
 
+        // Domain event handlers run after the business commit, so events they queue need a second one.
+        // A crash between the two loses them; queue in the command handler when that matters.
+        if (ChangeTracker.Entries<OutboxMessage>().Any(entry => entry.State == EntityState.Added))
+            result += await SaveChangesAsync(cancellationToken);
+
         return result;
     }
 

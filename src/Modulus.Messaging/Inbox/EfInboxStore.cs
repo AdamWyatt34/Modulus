@@ -4,11 +4,17 @@ using Modulus.Messaging.Abstractions;
 
 namespace Modulus.Messaging.Inbox;
 
-internal sealed class EfInboxStore(InboxDbContext dbContext) : IInboxStore
+internal sealed class EfInboxStore : IInboxStore
 {
+    private readonly DbContext dbContext;
+
+    public EfInboxStore(InboxDbContext dbContext) : this((DbContext)dbContext) { }
+
+    internal EfInboxStore(DbContext dbContext) => this.dbContext = dbContext;
+
     public async Task Save(IIntegrationEvent @event, CancellationToken cancellationToken = default)
     {
-        var exists = await dbContext.InboxMessages
+        var exists = await dbContext.Set<InboxMessage>()
             .AsNoTracking()
             .AnyAsync(m => m.Id == @event.EventId, cancellationToken).ConfigureAwait(false);
 
@@ -23,7 +29,7 @@ internal sealed class EfInboxStore(InboxDbContext dbContext) : IInboxStore
             OccurredOnUtc = @event.OccurredOn,
         };
 
-        dbContext.InboxMessages.Add(message);
+        dbContext.Set<InboxMessage>().Add(message);
 
         try
         {
@@ -38,7 +44,7 @@ internal sealed class EfInboxStore(InboxDbContext dbContext) : IInboxStore
             // identical either way. Anything else that surfaces as DbUpdateException (a
             // timeout, a deadlock, a disconnected database) must not be misclassified as that
             // benign race: re-check whether the row actually exists before deciding.
-            var stillMissing = !await dbContext.InboxMessages
+            var stillMissing = !await dbContext.Set<InboxMessage>()
                 .AsNoTracking()
                 .AnyAsync(m => m.Id == @event.EventId, cancellationToken).ConfigureAwait(false);
 
@@ -52,7 +58,7 @@ internal sealed class EfInboxStore(InboxDbContext dbContext) : IInboxStore
         string handlerName,
         CancellationToken cancellationToken = default)
     {
-        return await dbContext.InboxMessageConsumers
+        return await dbContext.Set<InboxMessageConsumer>()
             .AsNoTracking()
             .AnyAsync(
                 c => c.InboxMessageId == messageId && c.Name == handlerName && c.ProcessedOnUtc != null,
@@ -71,7 +77,7 @@ internal sealed class EfInboxStore(InboxDbContext dbContext) : IInboxStore
             Name = handlerName,
             ReservedOnUtc = DateTime.UtcNow,
         };
-        dbContext.InboxMessageConsumers.Add(reservation);
+        dbContext.Set<InboxMessageConsumer>().Add(reservation);
 
         try
         {
@@ -92,7 +98,7 @@ internal sealed class EfInboxStore(InboxDbContext dbContext) : IInboxStore
         // takeover of an abandoned reservation single-winner — a concurrent takeover moves
         // ReservedOnUtc past the cutoff, so the loser's update matches zero rows.
         var cutoff = DateTime.UtcNow - staleAfter;
-        var takenOver = await dbContext.InboxMessageConsumers
+        var takenOver = await dbContext.Set<InboxMessageConsumer>()
             .Where(c => c.InboxMessageId == messageId
                 && c.Name == handlerName
                 && c.ProcessedOnUtc == null
@@ -109,7 +115,7 @@ internal sealed class EfInboxStore(InboxDbContext dbContext) : IInboxStore
         string handlerName,
         CancellationToken cancellationToken = default)
     {
-        await dbContext.InboxMessageConsumers
+        await dbContext.Set<InboxMessageConsumer>()
             .Where(c => c.InboxMessageId == messageId && c.Name == handlerName)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(c => c.ProcessedOnUtc, DateTime.UtcNow),
@@ -123,7 +129,7 @@ internal sealed class EfInboxStore(InboxDbContext dbContext) : IInboxStore
     {
         // ProcessedOnUtc == null guards a completed reservation from ever being un-done —
         // only an in-flight, never-succeeded reservation is a candidate for release.
-        await dbContext.InboxMessageConsumers
+        await dbContext.Set<InboxMessageConsumer>()
             .Where(c => c.InboxMessageId == messageId && c.Name == handlerName && c.ProcessedOnUtc == null)
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
     }

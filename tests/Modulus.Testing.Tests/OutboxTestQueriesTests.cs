@@ -13,6 +13,32 @@ namespace Modulus.Testing.Tests;
 // transactions, raw SQL, or constraint enforcement (see InboxTestQueriesTests for the contrast).
 public class OutboxTestQueriesTests
 {
+    private sealed class ModuleContext(DbContextOptions<ModuleContext> options) : DbContext(options)
+    {
+        public DbSet<OutboxMessage> Messages => Set<OutboxMessage>();
+    }
+
+    [Fact]
+    public async Task Generic_queries_read_and_wait_on_the_module_outbox()
+    {
+        var name = Guid.NewGuid().ToString();
+        await using var provider = new ServiceCollection()
+            .AddDbContext<ModuleContext>(options => options.UseInMemoryDatabase(name)).BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ModuleContext>();
+        var pending = Message(DateTime.UtcNow);
+        var failed = Message(DateTime.UtcNow, attempts: 5);
+        db.Messages.AddRange(pending, failed);
+        await db.SaveChangesAsync();
+
+        (await provider.GetOutboxMessagesAsync<ModuleContext>()).Count.ShouldBe(2);
+        (await provider.GetPendingOutboxMessagesAsync<ModuleContext>()).Single().Id.ShouldBe(pending.Id);
+        (await provider.GetDeadLetteredOutboxMessagesAsync<ModuleContext>()).Single().Id.ShouldBe(failed.Id);
+        db.Messages.Remove(pending);
+        await db.SaveChangesAsync();
+        await provider.WaitForOutboxDrainAsync<ModuleContext>();
+    }
+
     private static ServiceProvider BuildProvider()
     {
         // The database name/root must be captured once here, outside the AddDbContext options

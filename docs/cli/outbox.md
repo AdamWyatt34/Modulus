@@ -4,6 +4,9 @@ Inspects and operates the **transactional outbox** database — the publisher-si
 
 ## Usage
 
+Run `modulus outbox list-failed --schema orders` to target `orders.OutboxMessages`.
+Without `--schema`, the command uses the default tables. SQLite has no schemas and rejects this option.
+
 ```bash
 # Show messages that exhausted their dispatch retries
 modulus outbox list-failed
@@ -36,6 +39,7 @@ modulus outbox purge-processed --older-than-days 7 --confirm
 |---|---|
 | `--connection-string <VALUE>` | Database connection string. Default: `ConnectionStrings:Default` from `--config`. |
 | `--config <PATH>` | Path to appsettings.json (default: `./appsettings.json` in the current directory). |
+| `--schema <name>` | SQL Server schema for all four outbox subcommands. |
 | `--provider <SqlServer\|Sqlite>` | EF Core provider for the outbox database (default: SqlServer). |
 
 The outbox is an EF Core database — the same one every scaffolded module's `DbContext` uses — not the message broker. Connection resolution order:

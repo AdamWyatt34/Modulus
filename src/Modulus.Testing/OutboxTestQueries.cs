@@ -34,14 +34,20 @@ namespace Modulus.Testing;
 public static class OutboxTestQueries
 {
     /// <summary>Returns every outbox row, oldest first, regardless of processed/attempt state.</summary>
-    public static async Task<IReadOnlyList<OutboxMessage>> GetOutboxMessagesAsync(
+    public static Task<IReadOnlyList<OutboxMessage>> GetOutboxMessagesAsync(
         this IServiceProvider services,
         CancellationToken cancellationToken = default)
+        => services.GetOutboxMessagesAsync<OutboxDbContext>(cancellationToken);
+
+    /// <summary>Returns every row of a module's outbox, oldest first. <typeparamref name="TContext"/> must map OutboxMessage.</summary>
+    public static async Task<IReadOnlyList<OutboxMessage>> GetOutboxMessagesAsync<TContext>(
+        this IServiceProvider services,
+        CancellationToken cancellationToken = default) where TContext : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<OutboxDbContext>();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
 
-        return await dbContext.OutboxMessages
+        return await dbContext.Set<OutboxMessage>()
             .AsNoTracking()
             .OrderBy(m => m.CreatedAt)
             .ToListAsync(cancellationToken)
@@ -53,16 +59,23 @@ public static class OutboxTestQueries
     /// and whose backoff/schedule has elapsed — the same population <c>IOutboxStore.GetPending</c>
     /// would dispatch next, oldest first.
     /// </summary>
-    public static async Task<IReadOnlyList<OutboxMessage>> GetPendingOutboxMessagesAsync(
+    public static Task<IReadOnlyList<OutboxMessage>> GetPendingOutboxMessagesAsync(
         this IServiceProvider services,
         int maxAttempts = 5,
         CancellationToken cancellationToken = default)
+        => services.GetPendingOutboxMessagesAsync<OutboxDbContext>(maxAttempts, cancellationToken);
+
+    /// <summary>Returns the rows of a module's outbox that are due for dispatch. <typeparamref name="TContext"/> must map OutboxMessage.</summary>
+    public static async Task<IReadOnlyList<OutboxMessage>> GetPendingOutboxMessagesAsync<TContext>(
+        this IServiceProvider services,
+        int maxAttempts = 5,
+        CancellationToken cancellationToken = default) where TContext : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<OutboxDbContext>();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
         var utcNow = DateTime.UtcNow;
 
-        return await dbContext.OutboxMessages
+        return await dbContext.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(m => m.ProcessedAt == null
                 && m.Attempts < maxAttempts
@@ -77,15 +90,22 @@ public static class OutboxTestQueries
     /// Returns unprocessed outbox rows whose attempt count has reached <paramref name="maxAttempts"/>
     /// — the dead-lettered rows <c>modulus outbox list-failed</c> surfaces to an operator.
     /// </summary>
-    public static async Task<IReadOnlyList<OutboxMessage>> GetDeadLetteredOutboxMessagesAsync(
+    public static Task<IReadOnlyList<OutboxMessage>> GetDeadLetteredOutboxMessagesAsync(
         this IServiceProvider services,
         int maxAttempts = 5,
         CancellationToken cancellationToken = default)
+        => services.GetDeadLetteredOutboxMessagesAsync<OutboxDbContext>(maxAttempts, cancellationToken);
+
+    /// <summary>Returns the dead-lettered rows of a module's outbox. <typeparamref name="TContext"/> must map OutboxMessage.</summary>
+    public static async Task<IReadOnlyList<OutboxMessage>> GetDeadLetteredOutboxMessagesAsync<TContext>(
+        this IServiceProvider services,
+        int maxAttempts = 5,
+        CancellationToken cancellationToken = default) where TContext : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<OutboxDbContext>();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
 
-        return await dbContext.OutboxMessages
+        return await dbContext.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(m => m.ProcessedAt == null && m.Attempts >= maxAttempts)
             .OrderBy(m => m.CreatedAt)
@@ -106,9 +126,17 @@ public static class OutboxTestQueries
         TimeSpan? timeout = null,
         int maxAttempts = 5,
         CancellationToken cancellationToken = default)
+        => services.WaitForOutboxDrainAsync<OutboxDbContext>(timeout, maxAttempts, cancellationToken);
+
+    /// <summary>Polls a module's outbox until no row is due. Dead-lettered rows do not count. <typeparamref name="TContext"/> must map OutboxMessage.</summary>
+    public static Task WaitForOutboxDrainAsync<TContext>(
+        this IServiceProvider services,
+        TimeSpan? timeout = null,
+        int maxAttempts = 5,
+        CancellationToken cancellationToken = default) where TContext : DbContext
         => TestWait.WaitForConditionAsync(
             async () => (await services
-                .GetPendingOutboxMessagesAsync(maxAttempts, cancellationToken)
+                .GetPendingOutboxMessagesAsync<TContext>(maxAttempts, cancellationToken)
                 .ConfigureAwait(false)).Count == 0,
             timeout,
             because: "the outbox never drained its pending rows");

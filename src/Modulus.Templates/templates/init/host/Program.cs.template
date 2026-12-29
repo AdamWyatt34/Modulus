@@ -8,10 +8,8 @@ using {{RootNamespace}}.WebApi.Middleware;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Scalar.AspNetCore;
 // Uncomment alongside the ModulusKit.Messaging registration below (usings must stay at the top):
-// using Modulus.Messaging;                     // AddModulusMessaging / AddModulusOutbox / AddModulusInbox
-// using Modulus.Messaging.DependencyInjection; // UseModulusMessagingMigrationsAsync
+// using Modulus.Messaging;                     // AddModulusMessaging
 // using Modulus.Messaging.RabbitMq;            // AddModulusRabbitMqTransport (ModulusKit.Messaging.RabbitMq package)
-// using Microsoft.EntityFrameworkCore;         // UseSqlServer (or your chosen EF Core provider)
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -45,13 +43,14 @@ builder.Services.AddAllModules(builder.Configuration);
 // Per-module configuration: uncomment to load modules.{name}.json files
 // builder.Configuration.AddModuleConfiguration("Catalog", "Ordering");
 
-// To enable ModulusKit.Messaging, install the package and register it here — before builder.Build().
-// The "Messaging" section in appsettings.json is already scaffolded; the callback supplies the handler
-// assemblies and any Azure credential. Also uncomment the matching usings at the top of this file:
+// To enable ModulusKit.Messaging, register it here — before builder.Build() — and uncomment the matching
+// usings at the top of this file. The "Messaging" section in appsettings.json is already scaffolded; the
+// callback supplies any Azure credential and the Infrastructure assembly of each module that handles events.
+// Each module registers its own outbox and inbox in <ModuleName>Module.cs, and its migrations create the tables.
 //
 //   builder.Services.AddModulusMessaging(builder.Configuration, options =>
 //   {
-//       options.Assemblies.Add(typeof(Program).Assembly);
+//       options.Assemblies.Add({{RootNamespace}}.Catalog.Infrastructure.AssemblyReference.Assembly);
 //
 //       // Under Aspire, the RabbitMQ resource injects ConnectionStrings:messaging — use it
 //       // when appsettings.json leaves Messaging:ConnectionString empty:
@@ -62,11 +61,8 @@ builder.Services.AddAllModules(builder.Configuration);
 //       if (ModuleOpenApiExtensions.IsGeneratingDocuments)
 //           options.Transport = Transport.InMemory;
 //   });
-//   builder.Services.AddModulusOutbox(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
-//   builder.Services.AddModulusInbox(o => o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
 //
-// New outbox rows are dispatched immediately: AddModulusOutbox auto-attaches the change-notifying
-// interceptor, and module DbContexts are pre-wired with it (see each {Module}Module.cs). The
+// Module interceptors wake the processor on commit, so outbox rows are dispatched immediately. The
 // Messaging:OutboxPollInterval setting is only a fallback sweep — raising it (e.g. to 00:00:30)
 // reduces idle database queries without adding dispatch latency.
 //
@@ -86,13 +82,6 @@ if (ModuleOpenApiExtensions.IsGeneratingDocuments)
     builder.Services.RemoveAll<IHostedService>();
 
 var app = builder.Build();
-
-// If you enabled ModulusKit.Messaging above, uncomment to apply pending outbox + inbox migrations
-// at startup (safe no-op if neither context is registered):
-//
-// dotnet build runs this host to write openapi/*.json, so an unguarded migration would run on every build.
-//   if (!ModuleOpenApiExtensions.IsGeneratingDocuments)
-//       await app.UseModulusMessagingMigrationsAsync();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();

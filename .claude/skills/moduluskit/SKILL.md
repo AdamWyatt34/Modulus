@@ -24,7 +24,7 @@ A NuGet library ecosystem (ten packages, one coordinated version) for building .
 
 All ten ship at one aligned version; `modulus upgrade` bumps every pin and `modulus doctor` warns on version skew.
 
-Since 4.0 the seven runtime library packages multi-target `net8.0;net10.0` (both LTS; on net8.0 the EF Core dependency is the EF8 line, since EF Core 10 has no net8.0 assets). The `modulus` CLI and the solutions it scaffolds require the .NET 10 SDK; the analyzers/generators are `netstandard2.0` and run anywhere the compiler does.
+Since 5.0 the seven runtime library packages multi-target `net10.0;net11.0`. Version 4.3.0 is the last release with a `net8.0` build. The `modulus` CLI and the solutions it scaffolds require the .NET 10 SDK; the analyzers/generators are `netstandard2.0` and run anywhere the compiler does.
 
 ## Quick Start — Mediator (CQRS + Result Pattern)
 
@@ -126,7 +126,7 @@ public sealed record OrderPlacedEvent(Guid OrderId, Guid CustomerId, decimal Tot
 ### 3. Publish via the outbox
 
 ```csharp
-public sealed class PlaceOrderCommandHandler(IOrderRepository repo, IOutboxStore outbox)
+public sealed class PlaceOrderCommandHandler(IOrderRepository repo, IModuleOutbox<PlaceOrderCommandHandler> outbox)
     : ICommandHandler<PlaceOrderCommand>
 {
     public async Task<Result> Handle(PlaceOrderCommand command, CancellationToken ct)
@@ -137,7 +137,7 @@ public sealed class PlaceOrderCommandHandler(IOrderRepository repo, IOutboxStore
         // Stored in the database, not sent to the broker — reliable delivery guaranteed.
         // Committed rows wake the outbox processor immediately (change notification);
         // polling remains only as a fallback sweep.
-        await outbox.Save(new OrderPlacedEvent(order.Id, command.CustomerId, order.Total), ct);
+        outbox.Add(new OrderPlacedEvent(order.Id, command.CustomerId, order.Total));
 
         return Result.Success();
     }
@@ -172,8 +172,9 @@ builder.Services.AddModulusMessaging(builder.Configuration, options =>  // binds
     options.Assemblies.Add(typeof(OrderPlacedEvent).Assembly);
     options.Assemblies.Add(typeof(OrderPlacedEventHandler).Assembly);
 });
-builder.Services.AddModulusOutbox(o => o.UseSqlServer(connectionString));  // outbox persistence
-builder.Services.AddModulusInbox(o => o.UseSqlServer(connectionString));   // consumer idempotency
+builder.Services.AddModulusOutbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly,
+    global::Shop.Orders.Integration.AssemblyReference.Assembly);
+builder.Services.AddModulusInbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly);
 builder.Services.AddHealthChecks().AddModulusMessaging();  // broker + outbox backlog checks, tagged "ready"
 ```
 

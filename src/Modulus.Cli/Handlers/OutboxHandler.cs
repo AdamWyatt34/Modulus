@@ -41,7 +41,7 @@ public sealed class OutboxHandler(
         }
         catch (Exception ex)
         {
-            console.WriteError($"Failed to read the outbox database: {ex.Message}");
+            console.WriteError($"Failed to read the outbox database: {ex.Message}{connection.SchemaHint()}");
             return 1;
         }
         finally
@@ -70,7 +70,7 @@ public sealed class OutboxHandler(
         }
         catch (Exception ex)
         {
-            console.WriteError($"Failed to reach the outbox database: {ex.Message}");
+            console.WriteError($"Failed to reach the outbox database: {ex.Message}{connection.SchemaHint()}");
             return 1;
         }
         finally
@@ -99,7 +99,7 @@ public sealed class OutboxHandler(
         }
         catch (Exception ex)
         {
-            console.WriteError($"Failed to reach the outbox database: {ex.Message}");
+            console.WriteError($"Failed to reach the outbox database: {ex.Message}{connection.SchemaHint()}");
             return 1;
         }
         finally
@@ -160,7 +160,7 @@ public sealed class OutboxHandler(
         }
         catch (Exception ex)
         {
-            console.WriteError($"Failed to purge the outbox database: {ex.Message}");
+            console.WriteError($"Failed to purge the outbox database: {ex.Message}{connection.SchemaHint()}");
             return 1;
         }
         finally
@@ -180,8 +180,18 @@ public sealed class OutboxHandler(
     /// message broker's string that isn't a SQL connection string at all) would either fail to
     /// resolve or, worse, hand `amqp://...`/a Service Bus namespace string to `UseSqlServer`.
     /// </summary>
-    public OutboxConnection? ResolveConnection(string? connectionString, string? configPath, OutboxProvider provider)
-        => MessagingDatabaseResolver.Resolve(fileSystem, console, connectionString, configPath, provider, "outbox");
+    public OutboxConnection? ResolveConnection(string? connectionString, string? configPath, OutboxProvider provider,
+        string? schema = null)
+    {
+        if (schema is not null && (provider == OutboxProvider.Sqlite || string.IsNullOrWhiteSpace(schema)))
+        {
+            console.WriteError("--schema requires a non-empty SQL Server schema. SQLite has no schemas.");
+            return null;
+        }
+
+        var connection = MessagingDatabaseResolver.Resolve(fileSystem, console, connectionString, configPath, provider, "outbox");
+        return connection is null ? null : connection with { Schema = schema };
+    }
 
     private static string Truncate(string value, int maxLength)
         => value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
@@ -195,7 +205,12 @@ public sealed class OutboxHandler(
     }
 }
 
-public sealed record OutboxConnection(string ConnectionString, OutboxProvider Provider);
+public sealed record OutboxConnection(string ConnectionString, OutboxProvider Provider, string? Schema = null)
+{
+    internal string SchemaHint() => Provider == OutboxProvider.SqlServer && Schema is null
+        ? " For a module's own table, pass --schema with the module name in lower case."
+        : string.Empty;
+}
 
 public enum OutboxProvider
 {
@@ -212,7 +227,7 @@ public interface IOutboxAdminSession : IAsyncDisposable
     IOutboxAdminStore Store { get; }
 }
 
-internal sealed class EfOutboxAdminSession(OutboxDbContext dbContext) : IOutboxAdminSession
+internal sealed class EfOutboxAdminSession(DbContext dbContext) : IOutboxAdminSession
 {
     public IOutboxAdminStore Store { get; } = new EfOutboxAdminStore(dbContext);
     public ValueTask DisposeAsync() => dbContext.DisposeAsync();
@@ -221,7 +236,13 @@ internal sealed class EfOutboxAdminSession(OutboxDbContext dbContext) : IOutboxA
 internal static class OutboxStoreFactory
 {
     public static IOutboxAdminSession Create(OutboxConnection connection)
+        => new EfOutboxAdminSession(CreateContext(connection));
+
+    internal static DbContext CreateContext(OutboxConnection connection)
     {
+        if (connection.Schema is not null)
+            return new SchemaOutboxContext(connection);
+
         var optionsBuilder = new DbContextOptionsBuilder<OutboxDbContext>();
         _ = connection.Provider switch
         {
@@ -230,6 +251,6 @@ internal static class OutboxStoreFactory
             _ => throw new ArgumentOutOfRangeException(nameof(connection)),
         };
 
-        return new EfOutboxAdminSession(new OutboxDbContext(optionsBuilder.Options));
+        return new OutboxDbContext(optionsBuilder.Options);
     }
 }

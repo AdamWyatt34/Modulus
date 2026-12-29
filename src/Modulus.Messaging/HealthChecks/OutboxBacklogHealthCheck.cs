@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Modulus.Messaging.Abstractions;
+using Modulus.Messaging.Outbox;
 
 namespace Modulus.Messaging.HealthChecks;
 
@@ -18,26 +18,37 @@ internal sealed class OutboxBacklogHealthCheck(
         HealthCheckContext context,
         CancellationToken cancellationToken = default)
     {
-        using var scope = scopeFactory.CreateScope();
-        var outboxStore = scope.ServiceProvider.GetService<IOutboxStore>();
+        using var registrations = scopeFactory.CreateScope();
+        var data = new Dictionary<string, object>();
+        var pending = 0;
+        var configured = false;
+        foreach (var module in ModuleOutboxRegistration.All(registrations.ServiceProvider))
+        {
+            try
+            {
+                using var scope = scopeFactory.CreateScope();
+                var store = ModuleOutboxRegistration.Store(scope.ServiceProvider, module);
+                if (store is null)
+                    continue;
 
-        if (outboxStore is null)
+                configured = true;
+                var count = await store.CountPending(messagingOptions.RetryPolicy.MaxAttempts, cancellationToken)
+                    .ConfigureAwait(false);
+                pending += count;
+                if (module is not null)
+                    data[$"pending:{module.Name}"] = count;
+            }
+            catch (Exception ex)
+            {
+                return new HealthCheckResult(context.Registration.FailureStatus,
+                    $"Outbox backlog query failed for {module?.Name ?? nameof(OutboxDbContext)}.", ex);
+            }
+        }
+
+        if (!configured)
             return HealthCheckResult.Healthy("No outbox is configured.");
 
-        int pending;
-        try
-        {
-            pending = await outboxStore
-                .CountPending(messagingOptions.RetryPolicy.MaxAttempts, cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            return new HealthCheckResult(context.Registration.FailureStatus, "Outbox backlog query failed.", ex);
-        }
-
-        var data = new Dictionary<string, object> { ["pending"] = pending };
-
+        data["pending"] = pending;
         if (pending >= options.OutboxUnhealthyThreshold)
         {
             return new HealthCheckResult(

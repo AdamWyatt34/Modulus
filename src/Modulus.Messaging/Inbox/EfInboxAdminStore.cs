@@ -3,8 +3,14 @@ using Modulus.Messaging.Abstractions;
 
 namespace Modulus.Messaging.Inbox;
 
-public sealed class EfInboxAdminStore(InboxDbContext dbContext) : IInboxAdminStore
+public sealed class EfInboxAdminStore : IInboxAdminStore
 {
+    private readonly DbContext dbContext;
+
+    public EfInboxAdminStore(InboxDbContext dbContext) : this((DbContext)dbContext) { }
+
+    internal EfInboxAdminStore(DbContext dbContext) => this.dbContext = dbContext;
+
     /// <summary>
     /// A message with an unprocessed reservation younger than this is considered in flight
     /// and is never purged, whatever its age: deleting a live reservation would let a
@@ -46,22 +52,22 @@ public sealed class EfInboxAdminStore(InboxDbContext dbContext) : IInboxAdminSto
 
         // Consumer rows first: if the second delete is interrupted the leftover message row
         // simply gets re-purged next sweep, whereas orphaned consumer rows would linger forever.
-        await dbContext.InboxMessageConsumers
+        await dbContext.Set<InboxMessageConsumer>()
             .Where(c => ids.Contains(c.InboxMessageId))
             .ExecuteDeleteAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        return await dbContext.InboxMessages
+        return await dbContext.Set<InboxMessage>()
             .Where(m => ids.Contains(m.Id))
             .ExecuteDeleteAsync(cancellationToken)
             .ConfigureAwait(false);
     }
 
     private IQueryable<InboxMessage> PurgeCandidates(DateTime olderThanUtc, DateTime reservationCutoff)
-        => dbContext.InboxMessages
+        => dbContext.Set<InboxMessage>()
             .AsNoTracking()
             .Where(m => m.OccurredOnUtc < olderThanUtc)
-            .Where(m => !dbContext.InboxMessageConsumers.Any(
+            .Where(m => !dbContext.Set<InboxMessageConsumer>().Any(
                 c => c.InboxMessageId == m.Id
                     && c.ProcessedOnUtc == null
                     && c.ReservedOnUtc >= reservationCutoff));

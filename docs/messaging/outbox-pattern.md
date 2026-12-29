@@ -114,87 +114,136 @@ public sealed class OutboxMessage
 | `ClaimedBy` | `string?` | The owner id of the dispatcher instance currently holding a claim on this row, or `null` if unclaimed. |
 | `ClaimedUntil` | `DateTime?` | UTC time the current claim expires, or `null` if unclaimed. A row whose claim has expired is claimable by anyone, including the instance that let it lapse — this is 4.0.0's crash-recovery mechanism (see below). |
 
-## EfOutboxStore
-
-The `EfOutboxStore` is the built-in Entity Framework Core implementation of `IOutboxStore` (registered by `AddModulusMessaging`, alongside the `OutboxProcessor` hosted service). It persists outbox messages through the package's own `OutboxDbContext` -- **not** through your application `DbContext` -- and each `Save` call commits immediately with its own `SaveChangesAsync`.
-
-```csharp
-// Registers OutboxDbContext (with the wake-signal interceptor attached).
-// EfOutboxStore and the OutboxProcessor are registered by AddModulusMessaging.
-builder.Services.AddModulusOutbox(o =>
-    o.UseSqlServer(builder.Configuration.GetConnectionString("Default")));
-```
-
 ## Transactionality: The Two Configurations
 
-### Default: standalone `OutboxDbContext` (two transactions)
+### One outbox per module
 
-Out of the box, `IOutboxStore.Save` commits through the messaging-owned `OutboxDbContext`, on its own connection, separately from your business `SaveChangesAsync`. You get durability and broker-outage resilience -- the row is on disk before any publish is attempted, and retries/dead-lettering apply -- but **not** atomicity with your business data. Two small failure windows exist:
-
-- **Crash between the two saves.** If the process dies after your business transaction commits but before `outboxStore.Save` commits, the event is lost -- the state changed and no event ever records it.
-- **Ghost event on rollback.** If `outboxStore.Save` runs first (or your business transaction later rolls back), the event is already committed -- and because `Save` signals the processor immediately, it can be on the wire within milliseconds -- describing a change that never happened.
-
-For many workloads (notifications, cache invalidation, analytics) these windows are acceptable. For workflows where an event must exactly mirror a committed state change, use the same-transaction configuration below.
-
-### Recommended for strict atomicity: map the outbox into your application DbContext
-
-Map the `OutboxMessage` entity into your own `DbContext` and write outbox rows through it -- business rows and outbox rows then commit in **one** `SaveChanges`, in one database transaction. Solutions scaffolded by the CLI are already set up for this: `BaseDbContext` applies `OutboxConfiguration` (in `BuildingBlocks.Infrastructure`), so every module `DbContext` maps the outbox table, and module contexts come pre-wired with `OutboxNotifyingInterceptor`.
+Solutions scaffolded from 5.0.0 register the module's write context with `AddDbContext` and map
+`OutboxMessage` through `BaseDbContext`. The module's migrations create its tables in its own schema.
+In an Orders command handler, inject `IModuleOutbox<PlaceOrderHandler>` and queue the event before
+returning success.
 
 ```csharp
-// 1. Map the outbox entity into your DbContext (scaffolded BaseDbContext does this already).
-protected override void OnModelCreating(ModelBuilder modelBuilder)
-{
-    base.OnModelCreating(modelBuilder);
-    modelBuilder.ApplyConfiguration(new OutboxConfiguration());
-}
-
-// 2. Attach the wake-signal interceptor so committed rows dispatch immediately
-//    (scaffolded module DbContexts do this already).
-builder.Services.AddDbContext<OrdersDbContext>((sp, options) =>
-{
-    options.UseSqlServer(connectionString);
-    var interceptor = sp.GetService<OutboxNotifyingInterceptor>();
-    if (interceptor is not null)
-        options.AddInterceptors(interceptor);
-});
-
-// 3. Point AddModulusOutbox at the same database so the processor reads
-//    the rows your context writes.
-builder.Services.AddModulusOutbox(o => o.UseSqlServer(connectionString));
+db.Orders.Add(order);
+outbox.Add(new OrderPlaced(order.Id));
 ```
 
-Then write the outbox row through your own context instead of calling `IOutboxStore.Save`:
+`Add` tracks a row on the scoped module context. It stores nothing until the context saves.
+`UnitOfWorkBehavior` saves after a successful command. A failed result leaves both changes unsaved.
+Integration event handlers, and any other caller outside a command or a domain event handler, call
+`await db.SaveChangesAsync(ct)` themselves.
+One save commits the business change and all queued events atomically.
+
+**Domain event handlers run after the business commit.** The scaffold saves any events they queue in
+a second commit. A crash between commits loses those events. Queue an event in the command handler
+when it must commit with the business change.
+
+The publisher's assembly selects the outbox, even for an event declared by another module.
+Each context claims its own assembly automatically. Include every other publishing assembly and
+the module's event contracts in its registration. Two contexts cannot claim the same assembly.
+In the host, call `AddModulusMessaging` and list consuming assemblies in `options.Assemblies`.
+Event types from registered outbox assemblies are already allowed.
+
+Use `modulus outbox list-failed --schema orders` for module dead letters on SQL Server.
+`IOutboxAdminStore` operates on the standalone table.
+
+### Single OutboxDbContext
 
 ```csharp
-public async Task<Result<Guid>> Handle(PlaceOrderCommand command, CancellationToken ct)
-{
-    var order = new Order(command.CustomerId, command.Items);
-    _dbContext.Orders.Add(order);
-
-    var @event = new OrderCreatedEvent(order.Id, command.CustomerId, order.Total);
-    _dbContext.Set<OutboxMessage>().Add(new OutboxMessage
-    {
-        Id = @event.EventId,
-        EventType = @event.GetType().AssemblyQualifiedName!,
-        Payload = JsonSerializer.Serialize(@event, @event.GetType()),
-        CreatedAt = @event.OccurredOn,
-    });
-
-    // One SaveChanges: order row and outbox row commit atomically, or neither does.
-    await _dbContext.SaveChangesAsync(ct);
-    return order.Id;
-}
+builder.Services.AddModulusOutbox(o =>
+    o.UseSqlServer(builder.Configuration.GetConnectionString("Default"),
+        b => b.MigrationsAssembly(typeof(Program).Assembly.GetName().Name)));
 ```
 
-::: warning Same database, same table
-The processor reads through `OutboxDbContext`, so your mapped entity must resolve to the same physical table: same database, same table name and schema. If your module `DbContext` calls `HasDefaultSchema(...)`, pin the outbox table's schema explicitly (e.g. `builder.ToTable("OutboxMessages")` in the configuration) so both contexts agree.
+Follow the [migrations guide](https://github.com/adamwyatt34/Modulus/blob/main/src/Modulus.Messaging/Migrations/README.md)
+for `OutboxDbContext`. `IOutboxStore.Save` commits immediately through that context. A crash between
+the business save and the outbox save can leave data without an event. Reversing the saves can
+publish an event for a change that fails. Registering module outboxes leaves this behavior intact.
+
+## Solutions scaffolded before 5.0.0
+
+No tables move. **Inbox history stays in the old table.** A redelivery after the switch can run
+a handler a second time. Switch when no redeliveries are pending, including dead-letter replays.
+If a handler cannot tolerate duplicates, stop all old instances before starting any upgraded ones.
+
+::: warning If you pinned the outbox table
+The 4.x guide advised `builder.ToTable("OutboxMessages")` to share the standalone table. That call names
+no schema, so the table stayed in the module's schema and the standalone processor never read it. Follow
+the steps below, and expect events in step 3 that were never sent.
+
+A pin that names the schema, such as `builder.ToTable("OutboxMessages", "dbo")`, does share the table. You
+can keep that setup: leave the standalone registration in place, skip the steps below, and delete the
+`AddModulusOutbox` line from any module you add later. To move to one table per module, remove the pin
+before step 2. EF Core generates a table move for that change, so edit each migration to create the
+module's table and leave the shared one for the standalone processor to drain. Never register two contexts
+over one table: the health check counts its rows once per context.
 :::
+
+1. Run `modulus upgrade`.
+2. Edit `OutboxConfiguration` and `InboxConfiguration` to match the [building blocks](/architecture/building-blocks#outbox-and-inbox-ef-configurations):
+   the claim index, the column limits and the inbox retention index. Then add and apply a migration for
+   each module. It also adds any columns the older tables lack.
+3. **Before deploying the registrations**, count and inspect unprocessed rows in every schema.
+   Registration makes existing rows eligible for dispatch, including scheduled rows when due.
+   Mark rows you decide to suppress as processed, for the reviewed IDs only. Replace `orders` with
+   each module's schema.
+
+   ```sql
+   SELECT COUNT(*) FROM [orders].[OutboxMessages] WHERE [ProcessedAt] IS NULL;
+   SELECT TOP (100) [Id], [EventType], [CreatedAt], [ScheduledOnUtc], [Attempts], [Payload]
+   FROM [orders].[OutboxMessages] WHERE [ProcessedAt] IS NULL ORDER BY [CreatedAt];
+
+   UPDATE [orders].[OutboxMessages] SET [ProcessedAt] = SYSUTCDATETIME()
+   WHERE [ProcessedAt] IS NULL AND [Id] IN ('<reviewed id>', '<reviewed id>');
+   ```
+
+4. Reference `Orders.Integration` from `Orders.Application`. Copy Application's `AssemblyReference.cs`
+   into Integration and change its namespace to `Shop.Orders.Integration`. In `OrdersModule.cs`,
+   import `Modulus.Messaging` and register both stores after `AddModuleUnitOfWork`. Include every
+   assembly containing publishers in the outbox call and handlers in the inbox call.
+
+   ```csharp
+   using Modulus.Messaging;
+
+   services.AddModulusOutbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly,
+       global::Shop.Orders.Integration.AssemblyReference.Assembly);
+   services.AddModulusInbox<OrdersDbContext>(global::Shop.Orders.Application.AssemblyReference.Assembly);
+   ```
+
+5. In `BaseDbContext.SaveChangesAsync`, immediately after `await DispatchDomainEvents(...)`, save
+   pending outbox rows. Without this, events queued by a domain event handler are lost with no error.
+   Keep the [commit-time interceptor](#immediate-dispatch-change-notification) on each write context.
+
+   ```csharp
+   if (ChangeTracker.Entries<OutboxMessage>().Any(entry => entry.State == EntityState.Added))
+       result += await SaveChangesAsync(cancellationToken);
+   ```
+
+6. Replace `IOutboxStore.Save` in publishers with `IModuleOutbox<TPublisher>.Add`. Pass the publishing
+   class as `TPublisher` and save the module context as described above.
+7. Keep the host's standalone `AddModulusOutbox` until every old instance has stopped, no code calls
+   `IOutboxStore`, and the old table has no unprocessed rows, scheduled ones included. Dead-lettered rows
+   never clear on their own, so retry or purge them with [`modulus outbox`](/cli/outbox). Then remove it.
+8. Remove the host's standalone `AddModulusInbox` only when a module claims every handler assembly.
+   Keep each consuming module's Infrastructure assembly in `options.Assemblies` for handler discovery.
+
+### Rolling back to 4.x
+
+4.x reads only the standalone tables. Before going back, stop new traffic and wait until the count in
+step 3 is zero in every schema, scheduled rows included. Retry or purge dead-lettered rows with
+[`modulus outbox --schema`](/cli/outbox), because they never clear on their own. Events still waiting are
+not sent by 4.x, and are sent if you upgrade again. 4.x cannot see what the module inboxes recorded, so a
+redelivery can run a handler a second time.
 
 ## OutboxProcessor
 
 The `OutboxProcessor` is a `BackgroundService` that runs continuously in your application. It dispatches pending events as soon as a wake signal arrives (or the poll interval elapses), deserializes them, publishes them through the configured transport, and marks them as processed.
 
-**Processing flow (drain-then-wait):**
+Each pass takes one batch per outbox in registration order. When modules are registered, a broken
+outbox is logged and waits one poll interval before retrying. The others continue. A full batch in
+any outbox starts another pass.
+
+**Processing flow per outbox**
 
 1. Call `IOutboxStore.ClaimPending(ownerId, lease, batchSize)` to atomically claim up to `OutboxBatchSize` (default: 100) pending messages for this dispatcher instance's own `ownerId` — see [Multi-instance dispatch](#multi-instance-dispatch-the-claim-lease) below for what "claim" means and why it exists.
 2. For each message, deserialize the `Payload` using the `EventType` to resolve the concrete type. Rows that cannot be dispatched -- unknown event type or a payload that fails to deserialize -- are marked failed via `MarkAsFailed` rather than silently retried, so a poison row cannot wedge the head of the queue or starve newer rows.
@@ -310,72 +359,13 @@ A dispatcher instance that crashes (or is killed, or hangs) mid-pass leaves its 
 
 The claim guarantees that, at any instant, at most one live lease exists on a given row -- not that the row is published exactly once, ever. If a pass runs long enough to outlive its own lease (the scenario `OutboxClaimLease` sizing exists to make vanishingly rare -- a stalled transport call, a GC pause, a genuinely oversized batch), a second instance can legitimately claim and publish the same row while the first is still mid-flight, unaware it already lost the race. That is not a defect in the claim; it is the same at-least-once guarantee the outbox has always made, now extended across instances instead of within one. Pair the outbox with the [inbox pattern](./inbox-pattern) for consumer-side deduplication regardless of how many dispatcher instances are running.
 
-## Usage Example
-
-With the default standalone store, the typical handler saves its domain entities and hands the event to `IOutboxStore`:
-
-```csharp
-public sealed class PlaceOrderCommandHandler
-    : ICommandHandler<PlaceOrderCommand, Guid>
-{
-    private readonly IOrderRepository _orderRepository;
-    private readonly IOutboxStore _outboxStore;
-    private readonly IUnitOfWork _unitOfWork;
-
-    public PlaceOrderCommandHandler(
-        IOrderRepository orderRepository,
-        IOutboxStore outboxStore,
-        IUnitOfWork unitOfWork)
-    {
-        _orderRepository = orderRepository;
-        _outboxStore = outboxStore;
-        _unitOfWork = unitOfWork;
-    }
-
-    public async Task<Result<Guid>> Handle(
-        PlaceOrderCommand command,
-        CancellationToken cancellationToken)
-    {
-        var order = new Order(command.CustomerId, command.Items);
-
-        // 1. Stage the order in the business DbContext
-        await _orderRepository.AddAsync(order, cancellationToken);
-
-        // 2. Commit the business transaction
-        await _unitOfWork.SaveChangesAsync(cancellationToken);
-
-        // 3. Save the integration event to the outbox. Note: the default store
-        //    commits this through its own OutboxDbContext — a second transaction.
-        //    See "Transactionality: The Two Configurations" for the failure windows
-        //    this leaves open and for the single-transaction alternative.
-        await _outboxStore.Save(
-            new OrderCreatedEvent(
-                order.Id,
-                command.CustomerId,
-                order.Total,
-                order.Items.Select(i =>
-                    new OrderItemDto(i.ProductId, i.Quantity)).ToList()),
-            cancellationToken);
-
-        // The OutboxProcessor will pick up the event and publish it
-        return order.Id;
-    }
-}
-```
-
-For the strict single-transaction version of this handler -- adding the `OutboxMessage` row to your own `DbContext` and committing everything in one `SaveChanges` -- see [the same-transaction configuration](#recommended-for-strict-atomicity-map-the-outbox-into-your-application-dbcontext) above.
-
-::: warning Do not publish directly when using the outbox
-When using the outbox pattern, save events to the outbox store instead of calling `IMessageBus.Publish()` directly. Calling `Publish` directly bypasses the outbox and reintroduces the dual-write problem.
-:::
-
 ## How the OutboxProcessor Recovers from Failures
 
 The outbox pattern is inherently resilient:
 
 - **Broker unavailable:** The `OutboxProcessor` catches publish failures, records them via `MarkAsFailed`, and retries with backoff on later cycles. Messages remain in the outbox until successfully published or dead-lettered after `RetryPolicy.MaxAttempts`.
 - **Application crash after commit:** The outbox messages are persisted in the database. When the application restarts, the `OutboxProcessor` picks up where it left off.
-- **Application crash before commit:** In the same-DbContext configuration, the transaction rolls back and neither the domain entity nor the outbox message is persisted -- the correct behavior. With the default standalone store, the two commits are independent, so a crash between them can lose the event (see [the failure windows](#default-standalone-outboxdbcontext-two-transactions)).
+- **Application crash before commit:** In the same-DbContext configuration, the transaction rolls back and neither the domain entity nor the outbox message is persisted -- the correct behavior. With a standalone `OutboxDbContext`, the two commits are independent, so a crash between them can lose the event (see [Single OutboxDbContext](#single-outboxdbcontext)).
 - **Instance crash mid-dispatch:** Since 4.0.0, rows in flight when a dispatcher instance dies stay claimed (see [Multi-Instance Dispatch](#multi-instance-dispatch-the-claim-lease)) until their `OutboxClaimLease` expires, at which point any instance -- including the crashed one restarting -- claims and retries them automatically. No operator step required, and this now applies uniformly whether it's the only dispatcher or one of many scaled-out replicas.
 - **Duplicate publishing:** If a dispatcher crashes after publishing but before marking a message processed -- or a claim lease expires mid-pass and a second instance claims the same row before the first finishes -- the same message may be published again. Delivery is **at-least-once** by design, across one instance or many; use the [Inbox Pattern](./inbox-pattern) on the consumer side to deduplicate.
 
@@ -397,11 +387,11 @@ flowchart TD
 
 ## Scheduled Publishing
 
-The scheduled `Save` overload gives delayed publishing the outbox's durability: the row commits with your business data and the processor simply refuses to dispatch it before it is due.
+The scheduled `IModuleOutbox<TPublisher>.Add` overload gives delayed publishing the outbox's durability: the row commits with your business data and the processor simply refuses to dispatch it before it is due.
 
 ```csharp
 // Publish OrderFollowUpDue no earlier than three days from now.
-await outbox.Save(new OrderFollowUpDue(order.Id), DateTimeOffset.UtcNow.AddDays(3), ct);
+outbox.Add(new OrderFollowUpDue(order.Id), DateTimeOffset.UtcNow.AddDays(3));
 ```
 
 The row's `ScheduledOnUtc` gates `ClaimPending`, and — deliberately — the backlog count: a message scheduled a week out is not outstanding work, so it never trips the backlog health check. Once due, the message dispatches like any other; precision is bounded by `OutboxPollInterval` (default 5 seconds). For sub-poll precision without durability, `IMessageBus.PublishScheduled` hands the delay to the broker instead — see [Message Bus](./message-bus#imessagebus-interface).
@@ -428,16 +418,16 @@ When enabled, a background service (`MessagingRetentionService`) runs every `Swe
 - **Outbox** — rows whose `ProcessedAt` is older than `ProcessedOutboxAge`. Unprocessed rows are **never** purged: pending and backing-off rows are undelivered work, and dead-lettered rows stay visible to `modulus outbox list-failed` until an operator retries or purges them.
 - **Inbox** — rows older than `InboxAge` (see the warning in [Inbox Pattern § Retention](./inbox-pattern#retention) before shortening it).
 
-Each sweep emits the `modulus.messaging.retention.purged` counter (tag `store`: `outbox`/`inbox`). Hosts that only register one of the two contexts get that store swept and the other skipped with a single warning.
+Retention sweeps each registered outbox and inbox separately. The `modulus.messaging.retention.purged` counter reports rows removed per store. Its `store` tag is `outbox` or `inbox` for a standalone store and adds the context name for a module's, such as `outbox OrdersDbContext`.
 
 For one-off or scripted cleanup — e.g. before enabling retention on an old deployment — use the bulk CLI command instead: [`modulus outbox purge-processed`](/cli/outbox), which previews the row count until you pass `--confirm`. Custom `IOutboxAdminStore` implementations can opt into both by overriding `CountProcessedAsync`/`PurgeProcessedAsync` (the default implementations throw `NotSupportedException`).
 
 ## Best Practices
 
-- **For strict atomicity, save to the outbox within the same transaction as your domain changes.** That means the [same-DbContext configuration](#recommended-for-strict-atomicity-map-the-outbox-into-your-application-dbcontext): map `OutboxMessage` into your application `DbContext` and commit business rows and outbox rows in one `SaveChanges`. The default standalone store commits separately and leaves small crash/rollback windows -- know which configuration you are running.
+- **For strict atomicity, save to the outbox within the same transaction as your domain changes.** That means the [same-DbContext configuration](#one-outbox-per-module): map `OutboxMessage` into your application `DbContext` and commit business rows and outbox rows in one `SaveChanges`. The default standalone store commits separately and leaves small crash/rollback windows -- know which configuration you are running.
 - **Treat `OutboxPollInterval` as a fallback, not the latency knob.** Rows saved through wired-up contexts dispatch immediately via the wake signal, so a longer interval (e.g. 30 seconds) cuts idle database queries without slowing delivery. Keep it short only when signals cannot reach the processor (multi-replica or dedicated-worker topologies).
 - **Monitor the outbox table.** If `ProcessedAt` is `null` for a large number of old messages, the processor may be failing silently. Set up alerts for outbox backlog.
-- **Pair with the inbox pattern.** The outbox guarantees at-least-once publishing. Use the [Inbox Pattern](./inbox-pattern) on the consumer side to achieve exactly-once processing.
+- **Pair with the inbox pattern.** The outbox guarantees at-least-once publishing. Use the [Inbox Pattern](./inbox-pattern) on the consumer side to skip handlers with a completed inbox record.
 - **Clean up processed messages.** Over time, the outbox table grows. Enable `MessagingOptions.Retention` (see [Retention & Cleanup](#retention-cleanup)) or schedule `modulus outbox purge-processed` to age delivered rows out.
 - **Size `OutboxClaimLease` for your real publish latency, not just the validation floor.** It only has to exceed `OutboxPollInterval` and 30 seconds to register; a lease that is merely valid but too short for your actual batch-publish time invites the exact race (a second instance claiming a still-in-flight row) it exists to make rare. See [Multi-Instance Dispatch](#multi-instance-dispatch-the-claim-lease).
 

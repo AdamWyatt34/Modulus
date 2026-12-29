@@ -67,13 +67,15 @@ modulus add-event OrderPlaced --module Orders --properties "OrderId:Guid,Total:d
 
 ## Publishing the event
 
-Inject `IMessageBus` into a handler and publish:
+Inject `IModuleOutbox<PlaceOrderHandler>` into the publishing handler and queue the event.
 
 ```csharp
-await messageBus.Publish(new OrderPlaced(order.Id, order.Total), cancellationToken);
+outbox.Add(new OrderPlaced(order.Id, order.Total));
 ```
 
-With the outbox configured, saving the event via `IOutboxStore.Save` persists it as an outbox row that the background processor dispatches reliably. For strict same-transaction atomicity with your business data, write the outbox row through your own DbContext instead -- see [the outbox configurations](/messaging/outbox-pattern#transactionality-the-two-configurations).
+The module's next save commits the event and business data atomically. `UnitOfWorkBehavior`
+saves successful commands. A domain event handler runs after that commit and queues its event
+for a separate save. See [outbox configurations](/messaging/outbox-pattern#transactionality-the-two-configurations).
 
 ## See Also
 

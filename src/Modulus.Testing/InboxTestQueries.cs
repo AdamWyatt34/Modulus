@@ -25,14 +25,20 @@ namespace Modulus.Testing;
 public static class InboxTestQueries
 {
     /// <summary>Returns every inbox message row, oldest first (by <see cref="InboxMessage.OccurredOnUtc"/>).</summary>
-    public static async Task<IReadOnlyList<InboxMessage>> GetInboxMessagesAsync(
+    public static Task<IReadOnlyList<InboxMessage>> GetInboxMessagesAsync(
         this IServiceProvider services,
         CancellationToken cancellationToken = default)
+        => services.GetInboxMessagesAsync<InboxDbContext>(cancellationToken);
+
+    /// <summary>Returns every row of a module's inbox, oldest first. <typeparamref name="TContext"/> must map InboxMessage.</summary>
+    public static async Task<IReadOnlyList<InboxMessage>> GetInboxMessagesAsync<TContext>(
+        this IServiceProvider services,
+        CancellationToken cancellationToken = default) where TContext : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<InboxDbContext>();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
 
-        return await dbContext.InboxMessages
+        return await dbContext.Set<InboxMessage>()
             .AsNoTracking()
             .OrderBy(m => m.OccurredOnUtc)
             .ToListAsync(cancellationToken)
@@ -50,16 +56,24 @@ public static class InboxTestQueries
     /// pipeline reserves and marks processed under, e.g.
     /// <c>typeof(OrderPlacedEventHandler).FullName!</c>.
     /// </param>
-    public static async Task<bool> HasHandlerProcessedAsync(
+    public static Task<bool> HasHandlerProcessedAsync(
         this IServiceProvider services,
         Guid eventId,
         string handlerFullName,
         CancellationToken cancellationToken = default)
+        => services.HasHandlerProcessedAsync<InboxDbContext>(eventId, handlerFullName, cancellationToken);
+
+    /// <summary>Checks a module's inbox for a completed handler. <typeparamref name="TContext"/> must map InboxMessageConsumer.</summary>
+    public static async Task<bool> HasHandlerProcessedAsync<TContext>(
+        this IServiceProvider services,
+        Guid eventId,
+        string handlerFullName,
+        CancellationToken cancellationToken = default) where TContext : DbContext
     {
         await using var scope = services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<InboxDbContext>();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TContext>();
 
-        return await dbContext.InboxMessageConsumers
+        return await dbContext.Set<InboxMessageConsumer>()
             .AsNoTracking()
             .AnyAsync(
                 c => c.InboxMessageId == eventId && c.Name == handlerFullName && c.ProcessedOnUtc != null,

@@ -3,13 +3,26 @@ using Modulus.Messaging.Abstractions;
 
 namespace Modulus.Messaging.Outbox;
 
-public sealed class EfOutboxAdminStore(OutboxDbContext dbContext) : IOutboxAdminStore
+public sealed class EfOutboxAdminStore : IOutboxAdminStore
 {
+    private readonly DbContext? _context;
+    private DbContext Context => _context ?? throw new InvalidOperationException(
+        "Register OutboxDbContext with AddModulusOutbox(options => ...) to use the default outbox.");
+    internal bool IsConfigured => _context is not null;
+
+    public EfOutboxAdminStore(OutboxDbContext dbContext)
+        : this((DbContext)dbContext) { }
+
+    internal EfOutboxAdminStore(DbContext? dbContext)
+    {
+        _context = dbContext;
+    }
+
     public async Task<IReadOnlyList<OutboxMessage>> GetFailedAsync(
         int maxAttempts,
         CancellationToken cancellationToken = default)
     {
-        return await dbContext.OutboxMessages
+        return await Context.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(m => m.ProcessedAt == null && m.Attempts >= maxAttempts)
             .OrderBy(m => m.CreatedAt)
@@ -19,7 +32,7 @@ public sealed class EfOutboxAdminStore(OutboxDbContext dbContext) : IOutboxAdmin
 
     public async Task<bool> RetryAsync(Guid messageId, CancellationToken cancellationToken = default)
     {
-        var message = await dbContext.OutboxMessages
+        var message = await Context.Set<OutboxMessage>()
             .FirstOrDefaultAsync(m => m.Id == messageId, cancellationToken)
             .ConfigureAwait(false);
 
@@ -38,27 +51,27 @@ public sealed class EfOutboxAdminStore(OutboxDbContext dbContext) : IOutboxAdmin
         // instance's lease — an explicit operator retry always wins over an in-flight claim.
         message.ClaimedBy = null;
         message.ClaimedUntil = null;
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
     public async Task<bool> PurgeAsync(Guid messageId, CancellationToken cancellationToken = default)
     {
-        var message = await dbContext.OutboxMessages
+        var message = await Context.Set<OutboxMessage>()
             .FirstOrDefaultAsync(m => m.Id == messageId, cancellationToken)
             .ConfigureAwait(false);
 
         if (message is null)
             return false;
 
-        dbContext.OutboxMessages.Remove(message);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        Context.Set<OutboxMessage>().Remove(message);
+        await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return true;
     }
 
     public async Task<int> CountProcessedAsync(DateTime olderThanUtc, CancellationToken cancellationToken = default)
     {
-        return await dbContext.OutboxMessages
+        return await Context.Set<OutboxMessage>()
             .AsNoTracking()
             .CountAsync(m => m.ProcessedAt != null && m.ProcessedAt < olderThanUtc, cancellationToken)
             .ConfigureAwait(false);
@@ -72,7 +85,7 @@ public sealed class EfOutboxAdminStore(OutboxDbContext dbContext) : IOutboxAdmin
         // Select-then-delete instead of ExecuteDelete-with-Take: not every relational provider
         // can translate a row-limited DELETE (SQLite needs a non-default build flag), and the
         // id list keeps each round trip's lock footprint bounded to one batch.
-        var ids = await dbContext.OutboxMessages
+        var ids = await Context.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(m => m.ProcessedAt != null && m.ProcessedAt < olderThanUtc)
             .OrderBy(m => m.ProcessedAt)
@@ -84,7 +97,7 @@ public sealed class EfOutboxAdminStore(OutboxDbContext dbContext) : IOutboxAdmin
         if (ids.Count == 0)
             return 0;
 
-        return await dbContext.OutboxMessages
+        return await Context.Set<OutboxMessage>()
             .Where(m => ids.Contains(m.Id))
             .ExecuteDeleteAsync(cancellationToken)
             .ConfigureAwait(false);

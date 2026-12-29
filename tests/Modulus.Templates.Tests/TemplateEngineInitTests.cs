@@ -51,6 +51,25 @@ public class TemplateEngineInitTests
     }
 
     [Fact]
+    public void Module_tables_support_claims_and_events_queued_after_domain_dispatch()
+    {
+        var outputs = new TemplateEngine().GenerateInit(CreateOptions());
+        string Content(string file) => outputs.Single(o => o.RelativePath.EndsWith("/" + file)).Content;
+        var context = Content("BaseDbContext.cs");
+        var dispatch = context.IndexOf("await DispatchDomainEvents", StringComparison.Ordinal);
+        dispatch.ShouldBeGreaterThan(0);
+        context[dispatch..].ShouldContain("ChangeTracker.Entries<OutboxMessage>().Any(entry => entry.State == EntityState.Added)");
+        context[dispatch..].ShouldContain("result += await SaveChangesAsync(cancellationToken)");
+        var outbox = Content("OutboxConfiguration.cs");
+        outbox.ShouldContain("e.ProcessedAt, e.NextAttemptOnUtc, e.ScheduledOnUtc, e.ClaimedUntil, e.CreatedAt");
+        outbox.ShouldContain("e.TraceParent).HasMaxLength(55)");
+        outbox.ShouldContain("e.TraceState).HasMaxLength(512)");
+        outbox.ShouldContain("e.ClaimedBy).HasMaxLength(100)");
+        outbox.ShouldNotContain("ToTable");
+        Content("InboxConfiguration.cs").ShouldContain("HasIndex(e => e.OccurredOnUtc)");
+    }
+
+    [Fact]
     public void GenerateInit_HostProgram_ExplainsImmediateOutboxDispatch()
     {
         var engine = new TemplateEngine();
@@ -58,7 +77,11 @@ public class TemplateEngineInitTests
         var outputs = engine.GenerateInit(CreateOptions());
 
         var program = outputs.Single(o => o.RelativePath == "src/EShop.WebApi/Program.cs");
-        program.Content.ShouldContain("New outbox rows are dispatched immediately");
+        program.Content.ShouldContain("Module interceptors wake the processor on commit");
+        program.Content.ShouldNotContain("AddModulusOutbox");
+        program.Content.ShouldNotContain("AddModulusInbox");
+        program.Content.ShouldNotContain("UseModulusMessagingMigrationsAsync");
+        program.Content.ShouldContain("Catalog.Infrastructure.AssemblyReference.Assembly");
         program.Content.ShouldContain("Messaging:OutboxPollInterval setting is only a fallback sweep");
     }
 

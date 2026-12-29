@@ -12,7 +12,7 @@ Implement a **process manager** (the orchestration flavor of the saga pattern) d
 - One `IIntegrationEventHandler<TEvent>` per event that advances the workflow
 - The **transactional outbox** to publish the next step's event reliably alongside the state change
 
-Each handler does the same three things: load the state for the correlated instance, transition it, and save the follow-up event to the outbox. For the "state change and next message both happen or neither does" guarantee that a workflow needs, use the outbox's [same-transaction configuration](/messaging/outbox-pattern#transactionality-the-two-configurations) -- write the outbox row through the module `DbContext` (which already maps the outbox table via `BaseDbContext`) so it commits in the same `SaveChangesAsync` as the state. The [inbox pattern](/messaging/inbox-pattern) guarantees a redelivered event does not advance the workflow twice.
+Each handler does the same three things: load the state for the correlated instance, transition it, and save the follow-up event to the outbox. For the "state change and next message both happen or neither does" guarantee that a workflow needs, use the outbox's [same-transaction configuration](/messaging/outbox-pattern#transactionality-the-two-configurations) -- write the outbox row through the module `DbContext` (which already maps the outbox table via `BaseDbContext`) so it commits in the same `SaveChangesAsync` as the state. The [inbox pattern](/messaging/inbox-pattern) skips completed handlers on redelivery.
 
 ::: tip No framework required
 Earlier versions of this recipe used MassTransit state machines. The same workflow is expressed here as plain handlers and an EF-mapped state entity -- fewer concepts, no framework-specific saga types, and every step is testable like any other handler.
@@ -162,9 +162,8 @@ Add `DbSet<OrderSagaState>` to the module's existing `DbContext` -- the state ri
 
 Each handler advances the workflow and hands the next event to the outbox:
 
-::: warning Atomicity depends on your outbox configuration
-The handlers below call `IOutboxStore.Save`, which with the **default** standalone store commits through its own `OutboxDbContext` -- a separate transaction from the `dbContext.SaveChangesAsync` that persists the state (and since `Save` runs first here, a state save that then fails leaves an already-published "next step" event). For strict atomicity, replace the `outbox.Save(...)` calls with `dbContext.Set<OutboxMessage>().Add(...)` so the event row and the state commit in one `SaveChangesAsync` -- see [the same-transaction configuration](/messaging/outbox-pattern#transactionality-the-two-configurations) for the exact shape.
-:::
+Each handler queues all outgoing events on the Orders context. One `SaveChangesAsync` commits
+them with the transition, including both compensation events on payment failure.
 
 ```csharp
 using Modulus.Messaging.Abstractions;
@@ -173,16 +172,14 @@ namespace EShop.Orders.Infrastructure.Sagas;
 
 public sealed class OrderSubmittedHandler(
     OrdersDbContext dbContext,
-    IOutboxStore outbox) : IIntegrationEventHandler<OrderSubmittedEvent>
+    IModuleOutbox<OrderSubmittedHandler> outbox) : IIntegrationEventHandler<OrderSubmittedEvent>
 {
     public async Task Handle(OrderSubmittedEvent @event, CancellationToken cancellationToken)
     {
         var state = OrderSagaState.Start(@event.OrderId, @event.CustomerId, @event.Total);
         dbContext.Add(state);
 
-        await outbox.Save(
-            new InventoryReservationRequestedEvent(@event.OrderId, @event.Items),
-            cancellationToken);
+        outbox.Add(new InventoryReservationRequestedEvent(@event.OrderId, @event.Items));
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -190,7 +187,7 @@ public sealed class OrderSubmittedHandler(
 
 public sealed class InventoryReservedHandler(
     OrdersDbContext dbContext,
-    IOutboxStore outbox) : IIntegrationEventHandler<InventoryReservedEvent>
+    IModuleOutbox<InventoryReservedHandler> outbox) : IIntegrationEventHandler<InventoryReservedEvent>
 {
     public async Task Handle(InventoryReservedEvent @event, CancellationToken cancellationToken)
     {
@@ -200,9 +197,7 @@ public sealed class InventoryReservedHandler(
         if (state is null || !state.AwaitPayment())
             return; // unknown instance or stale transition -- ignore
 
-        await outbox.Save(
-            new PaymentRequestedEvent(state.OrderId, state.CustomerId, state.Total),
-            cancellationToken);
+        outbox.Add(new PaymentRequestedEvent(state.OrderId, state.CustomerId, state.Total));
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -210,7 +205,7 @@ public sealed class InventoryReservedHandler(
 
 public sealed class PaymentCompletedHandler(
     OrdersDbContext dbContext,
-    IOutboxStore outbox) : IIntegrationEventHandler<PaymentCompletedEvent>
+    IModuleOutbox<PaymentCompletedHandler> outbox) : IIntegrationEventHandler<PaymentCompletedEvent>
 {
     public async Task Handle(PaymentCompletedEvent @event, CancellationToken cancellationToken)
     {
@@ -220,7 +215,7 @@ public sealed class PaymentCompletedHandler(
         if (state is null || !state.Complete(@event.TransactionId))
             return;
 
-        await outbox.Save(new OrderConfirmedEvent(state.OrderId), cancellationToken);
+        outbox.Add(new OrderConfirmedEvent(state.OrderId));
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 }
@@ -231,7 +226,7 @@ Compensation follows the same shape -- on failure, the handler transitions to `F
 ```csharp
 public sealed class PaymentFailedHandler(
     OrdersDbContext dbContext,
-    IOutboxStore outbox) : IIntegrationEventHandler<PaymentFailedEvent>
+    IModuleOutbox<PaymentFailedHandler> outbox) : IIntegrationEventHandler<PaymentFailedEvent>
 {
     public async Task Handle(PaymentFailedEvent @event, CancellationToken cancellationToken)
     {
@@ -242,8 +237,8 @@ public sealed class PaymentFailedHandler(
             return;
 
         // Compensate: release the reserved inventory, cancel the order.
-        await outbox.Save(new InventoryReleaseRequestedEvent(state.OrderId), cancellationToken);
-        await outbox.Save(new OrderCancelledEvent(state.OrderId, @event.Reason), cancellationToken);
+        outbox.Add(new InventoryReleaseRequestedEvent(state.OrderId));
+        outbox.Add(new OrderCancelledEvent(state.OrderId, @event.Reason));
 
         await dbContext.SaveChangesAsync(cancellationToken);
     }
@@ -254,7 +249,8 @@ An `InventoryReservationFailedHandler` looks the same, minus the inventory relea
 
 ### Step 5: Registration
 
-There is none. The handlers are discovered like any other `IIntegrationEventHandler<TEvent>` -- just make sure their assembly is in `MessagingOptions.Assemblies`:
+Keep the scaffold's `AddModulusOutbox<OrdersDbContext>` and `AddModulusInbox<OrdersDbContext>`
+registrations. The host discovers handlers through `MessagingOptions.Assemblies`.
 
 ```csharp
 builder.Services.AddModulusMessaging(builder.Configuration, options =>
@@ -318,7 +314,7 @@ public async Task InventoryReserved_SubmittedOrder_RequestsPayment()
 {
     // Arrange
     await using var dbContext = CreateInMemoryOrdersDbContext();
-    var outbox = new FakeOutboxStore();
+    var outbox = new RecordingModuleOutbox<InventoryReservedHandler>();
 
     var orderId = Guid.NewGuid();
     dbContext.Add(OrderSagaState.Start(orderId, Guid.NewGuid(), 99.99m));
@@ -332,7 +328,14 @@ public async Task InventoryReserved_SubmittedOrder_RequestsPayment()
     // Assert
     var state = await dbContext.Set<OrderSagaState>().FindAsync(orderId);
     state!.Status.ShouldBe(OrderSagaStatus.PaymentPending);
-    outbox.Saved.OfType<PaymentRequestedEvent>().ShouldHaveSingleItem();
+    outbox.Added.OfType<PaymentRequestedEvent>().ShouldHaveSingleItem();
+}
+
+private sealed class RecordingModuleOutbox<TPublisher> : IModuleOutbox<TPublisher>
+{
+    public List<IIntegrationEvent> Added { get; } = [];
+    public void Add(IIntegrationEvent @event) => Added.Add(@event);
+    public void Add(IIntegrationEvent @event, DateTimeOffset enqueueAtUtc) => Added.Add(@event);
 }
 ```
 

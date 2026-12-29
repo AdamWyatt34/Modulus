@@ -7,15 +7,24 @@ namespace Modulus.Cli.Commands;
 public static class OutboxCommand
 {
     public static Command Create(IFileSystem fileSystem, IConsoleOutput console)
+        => Create(fileSystem, console, OutboxStoreFactory.Create);
+
+    internal static Command Create(IFileSystem fileSystem, IConsoleOutput console,
+        Func<OutboxConnection, IOutboxAdminSession> sessionFactory)
     {
         var connectionStringOption = new Option<string?>("--connection-string")
         {
-            Description = "Database connection string. If omitted, read from Messaging:ConnectionString in --config (or ./appsettings.json).",
+            Description = "Database connection string. If omitted, read from ConnectionStrings:Default in --config (or ./appsettings.json).",
         };
 
         var configOption = new Option<string?>("--config")
         {
             Description = "Path to appsettings.json (default: ./appsettings.json in the current directory).",
+        };
+
+        var schemaOption = new Option<string?>("--schema")
+        {
+            Description = "SQL Server schema containing the module's messaging tables.",
         };
 
         var providerOption = new Option<OutboxProvider>("--provider")
@@ -24,7 +33,7 @@ public static class OutboxCommand
             DefaultValueFactory = _ => OutboxProvider.SqlServer,
         };
 
-        var handler = new OutboxHandler(fileSystem, console, OutboxStoreFactory.Create);
+        var handler = new OutboxHandler(fileSystem, console, sessionFactory);
 
         var listFailed = new Command("list-failed", "List dead-lettered outbox messages whose attempt count exceeds the retry threshold.");
         var maxAttemptsOption = new Option<int>("--max-attempts")
@@ -35,13 +44,15 @@ public static class OutboxCommand
         listFailed.Options.Add(connectionStringOption);
         listFailed.Options.Add(configOption);
         listFailed.Options.Add(providerOption);
+        listFailed.Options.Add(schemaOption);
         listFailed.Options.Add(maxAttemptsOption);
         listFailed.SetAction(async parseResult =>
         {
             var connection = handler.ResolveConnection(
                 parseResult.GetValue(connectionStringOption),
                 parseResult.GetValue(configOption),
-                parseResult.GetValue(providerOption));
+                parseResult.GetValue(providerOption),
+                parseResult.GetValue(schemaOption));
 
             if (connection is null)
                 return 1;
@@ -59,12 +70,14 @@ public static class OutboxCommand
         retry.Options.Add(connectionStringOption);
         retry.Options.Add(configOption);
         retry.Options.Add(providerOption);
+        retry.Options.Add(schemaOption);
         retry.SetAction(async parseResult =>
         {
             var connection = handler.ResolveConnection(
                 parseResult.GetValue(connectionStringOption),
                 parseResult.GetValue(configOption),
-                parseResult.GetValue(providerOption));
+                parseResult.GetValue(providerOption),
+                parseResult.GetValue(schemaOption));
 
             if (connection is null)
                 return 1;
@@ -77,12 +90,14 @@ public static class OutboxCommand
         purge.Options.Add(connectionStringOption);
         purge.Options.Add(configOption);
         purge.Options.Add(providerOption);
+        purge.Options.Add(schemaOption);
         purge.SetAction(async parseResult =>
         {
             var connection = handler.ResolveConnection(
                 parseResult.GetValue(connectionStringOption),
                 parseResult.GetValue(configOption),
-                parseResult.GetValue(providerOption));
+                parseResult.GetValue(providerOption),
+                parseResult.GetValue(schemaOption));
 
             if (connection is null)
                 return 1;
@@ -110,6 +125,7 @@ public static class OutboxCommand
         purgeProcessed.Options.Add(connectionStringOption);
         purgeProcessed.Options.Add(configOption);
         purgeProcessed.Options.Add(providerOption);
+        purgeProcessed.Options.Add(schemaOption);
         purgeProcessed.Options.Add(olderThanDaysOption);
         purgeProcessed.Options.Add(batchSizeOption);
         purgeProcessed.Options.Add(confirmOption);
@@ -118,7 +134,8 @@ public static class OutboxCommand
             var connection = handler.ResolveConnection(
                 parseResult.GetValue(connectionStringOption),
                 parseResult.GetValue(configOption),
-                parseResult.GetValue(providerOption));
+                parseResult.GetValue(providerOption),
+                parseResult.GetValue(schemaOption));
 
             if (connection is null)
                 return 1;

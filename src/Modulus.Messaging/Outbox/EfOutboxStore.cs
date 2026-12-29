@@ -6,21 +6,36 @@ using Modulus.Messaging.Abstractions;
 
 namespace Modulus.Messaging.Outbox;
 
-internal sealed class EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier notifier) : IOutboxStore
+internal sealed class EfOutboxStore : IOutboxStore
 {
+    private readonly DbContext? _context;
+    private DbContext Context => _context ?? throw new InvalidOperationException(
+        "Register OutboxDbContext with AddModulusOutbox(options => ...) to use the default outbox.");
+    internal bool IsConfigured => _context is not null;
+    private readonly IOutboxNotifier _notifier;
+
+    public EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier notifier)
+        : this((DbContext)dbContext, notifier) { }
+
+    internal EfOutboxStore(DbContext? dbContext, IOutboxNotifier notifier)
+    {
+        _context = dbContext;
+        _notifier = notifier;
+    }
+
     public Task Save(IIntegrationEvent @event, CancellationToken cancellationToken = default)
         => SaveCore(@event, scheduledOnUtc: null, cancellationToken);
 
     public Task Save(IIntegrationEvent @event, DateTimeOffset enqueueAtUtc, CancellationToken cancellationToken = default)
         => SaveCore(@event, enqueueAtUtc.UtcDateTime, cancellationToken);
 
-    private async Task SaveCore(IIntegrationEvent @event, DateTime? scheduledOnUtc, CancellationToken cancellationToken)
+    internal static OutboxMessage CreateMessage(IIntegrationEvent @event, DateTime? scheduledOnUtc)
     {
         // Save runs inside the caller's request flow, so the ambient activity is the business
         // operation — captured on the row so the (much later) dispatch can link back to it.
         var activity = Activity.Current;
 
-        var message = new OutboxMessage
+        return new OutboxMessage
         {
             Id = @event.EventId,
             EventType = @event.GetType().AssemblyQualifiedName!,
@@ -30,15 +45,18 @@ internal sealed class EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier n
             TraceParent = activity?.Id,
             TraceState = string.IsNullOrEmpty(activity?.TraceStateString) ? null : activity.TraceStateString,
         };
+    }
 
-        dbContext.OutboxMessages.Add(message);
-        await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    private async Task SaveCore(IIntegrationEvent @event, DateTime? scheduledOnUtc, CancellationToken cancellationToken)
+    {
+        Context.Set<OutboxMessage>().Add(CreateMessage(@event, scheduledOnUtc));
+        await Context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // Only signal when the row is already visible; inside a transaction the
         // commit-time notify comes from OutboxNotifyingInterceptor (auto-attached by
         // AddModulusOutbox), and coalescing absorbs the overlap when both fire.
-        if (dbContext.Database.CurrentTransaction is null && Transaction.Current is null)
-            notifier.Notify();
+        if (Context.Database.CurrentTransaction is null && Transaction.Current is null)
+            _notifier.Notify();
     }
 
     public async Task<IReadOnlyList<OutboxMessage>> ClaimPending(
@@ -53,7 +71,7 @@ internal sealed class EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier n
         // Step 1: find candidates without taking a lock on them yet. AsNoTracking + Select(Id)
         // keeps this a cheap read; the eligibility predicate is identical to pre-4.0 GetPending
         // plus the claim clause (unclaimed, or a lease that has already expired).
-        var candidateIds = await dbContext.OutboxMessages
+        var candidateIds = await Context.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(m => m.ProcessedAt == null
                 && m.Attempts < maxAttempts
@@ -79,7 +97,7 @@ internal sealed class EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier n
         // the backoff window. Re-checking eligibility closes that: a row mutated into
         // ineligibility between the steps simply drops out of the match set.
         var claimedUntil = utcNow + lease;
-        await dbContext.OutboxMessages
+        await Context.Set<OutboxMessage>()
             .Where(m => candidateIds.Contains(m.Id)
                 && m.ProcessedAt == null
                 && m.Attempts < maxAttempts
@@ -93,7 +111,7 @@ internal sealed class EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier n
         // Step 3: re-fetch only the rows this call actually won. A candidate lost to a
         // competitor between steps 1 and 2 does not match ClaimedBy == ownerId here and is
         // silently absent — that is exactly the desired outcome, not an error.
-        return await dbContext.OutboxMessages
+        return await Context.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(m => candidateIds.Contains(m.Id) && m.ClaimedBy == ownerId && m.ClaimedUntil > utcNow)
             .OrderBy(m => m.CreatedAt)
@@ -109,7 +127,7 @@ internal sealed class EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier n
         // backlog and must not trip the backlog health check.
         var utcNow = DateTime.UtcNow;
 
-        return await dbContext.OutboxMessages
+        return await Context.Set<OutboxMessage>()
             .AsNoTracking()
             .CountAsync(
                 m => m.ProcessedAt == null
@@ -130,7 +148,7 @@ internal sealed class EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier n
         // that another owner reclaimed one of these rows in the meantime, that row is no
         // longer this owner's to stamp — it silently drops out of the affected set instead of
         // being marked processed on the loser's say-so.
-        await dbContext.OutboxMessages
+        await Context.Set<OutboxMessage>()
             .Where(m => idList.Contains(m.Id) && m.ClaimedBy == ownerId)
             .ExecuteUpdateAsync(
                 s => s.SetProperty(m => m.ProcessedAt, DateTime.UtcNow),
@@ -151,7 +169,7 @@ internal sealed class EfOutboxStore(OutboxDbContext dbContext, IOutboxNotifier n
         // claim (rather than leaving it to expire) makes a durably-recorded failure immediately
         // reclaimable once nextAttemptOnUtc elapses, instead of idling out the rest of this
         // pass's lease first.
-        await dbContext.OutboxMessages
+        await Context.Set<OutboxMessage>()
             .Where(m => m.Id == messageId && m.ClaimedBy == ownerId)
             .ExecuteUpdateAsync(
                 s => s

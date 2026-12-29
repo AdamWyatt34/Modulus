@@ -1,3 +1,5 @@
+using System.CommandLine;
+using Modulus.Cli.Commands;
 using Microsoft.EntityFrameworkCore;
 using Modulus.Cli.Handlers;
 using Modulus.Cli.Tests.Fakes;
@@ -10,6 +12,57 @@ namespace Modulus.Cli.Tests.Commands;
 
 public class OutboxCommandTests
 {
+    [Theory]
+    [InlineData("list-failed")]
+    [InlineData("retry")]
+    [InlineData("purge-processed")]
+    [InlineData("purge")]
+    public async Task Schema_reaches_each_table_and_is_part_of_the_model_key(string action)
+    {
+        OutboxConnection? captured = null;
+        var command = OutboxCommand.Create(_fs, _console, connection =>
+        {
+            captured = connection;
+            return new InMemoryOutboxAdminSession(NewInMemoryContext(Guid.NewGuid().ToString()));
+        });
+        var args = action is "retry" or "purge" ? $"{action} {Guid.NewGuid()}" : action;
+        foreach (var schema in new[] { "orders", "shipping" })
+        {
+            captured = null;
+            await command.Parse($"{args} --schema {schema} --connection-string placeholder").InvokeAsync();
+            using var context = OutboxStoreFactory.CreateContext(captured.ShouldNotBeNull());
+            var model = context.Model;
+            var message = model.FindEntityType(typeof(OutboxMessage)).ShouldNotBeNull();
+            message.GetSchema().ShouldBe(schema);
+            message.GetTableName().ShouldBe("OutboxMessages");
+        }
+
+        captured = null;
+        (await command.Parse($"{args} --schema orders --provider Sqlite").InvokeAsync()).ShouldBe(1);
+        captured.ShouldBeNull();
+        _console.ErrorLines.Last().ShouldContain("--schema");
+    }
+
+    [Theory]
+    [InlineData(OutboxProvider.SqlServer, null, " For a module's own table, pass --schema with the module name in lower case.")]
+    [InlineData(OutboxProvider.SqlServer, "orders", "")]
+    [InlineData(OutboxProvider.Sqlite, null, "")]
+    public async Task Database_errors_suggest_schema_only_for_unqualified_sql_server_tables(
+        OutboxProvider provider, string? schema, string hint)
+    {
+        var handler = new OutboxHandler(_fs, _console, _ => throw new InvalidOperationException("Missing table."));
+        var connection = new OutboxConnection("placeholder", provider, schema);
+
+        (await handler.ListFailedAsync(connection, 5)).ShouldBe(1);
+        _console.ErrorLines.Last().ShouldBe($"Failed to read the outbox database: Missing table.{hint}");
+        (await handler.RetryAsync(connection, Guid.NewGuid())).ShouldBe(1);
+        _console.ErrorLines.Last().ShouldBe($"Failed to reach the outbox database: Missing table.{hint}");
+        (await handler.PurgeAsync(connection, Guid.NewGuid())).ShouldBe(1);
+        _console.ErrorLines.Last().ShouldBe($"Failed to reach the outbox database: Missing table.{hint}");
+        (await handler.PurgeProcessedAsync(connection, 7, 500, true)).ShouldBe(1);
+        _console.ErrorLines.Last().ShouldBe($"Failed to purge the outbox database: Missing table.{hint}");
+    }
+
     private readonly FakeFileSystem _fs = new();
     private readonly FakeConsole _console = new();
 

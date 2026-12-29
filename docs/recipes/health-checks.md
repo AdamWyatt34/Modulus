@@ -44,6 +44,11 @@ This registers two checks, both tagged `ready` and `messaging`:
 | `modulus_messaging_transport` | Probes broker connectivity. RabbitMQ establishes its connection to verify reachability; Azure Service Bus reports the client's lifecycle state (the Azure SDK connects lazily); the in-memory transport is always healthy. Custom transports opt in by implementing `ITransportHealthProbe`. |
 | `modulus_messaging_outbox` | Counts pending (unprocessed, not dead-lettered) outbox rows. `Degraded` at the degraded threshold, `Unhealthy` at the unhealthy threshold — a growing backlog means dispatch is failing or falling behind. Hosts without an outbox report healthy. |
 
+The thresholds apply to `pending`, the total across the default and module outboxes. Each
+module also reports `pending:<context name>`, for example `pending:OrdersDbContext`.
+A failed count names the outbox and returns the configured failure status. Never register
+two contexts for the same physical table. Its rows would count twice.
+
 The scaffolded host's `/readyz` endpoint already filters on the `ready` tag, so these checks gate readiness automatically.
 
 ### Step 1: Install Health Check Packages

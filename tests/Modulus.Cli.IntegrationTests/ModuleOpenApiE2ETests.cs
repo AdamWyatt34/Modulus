@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Xml.Linq;
+using Microsoft.Data.Sqlite;
 using Modulus.Cli.Handlers;
 using Modulus.Cli.Infrastructure;
 using Shouldly;
@@ -127,15 +128,23 @@ public class ModuleOpenApiE2ETests : IDisposable
         var database = Path.Combine(_temp.Path, "outbox.db");
         var marker = Path.Combine(_temp.Path, "started");
         Uncomment("using Modulus.Messaging;");
-        Uncomment("using Modulus.Messaging.DependencyInjection;");
-        Uncomment("using Microsoft.EntityFrameworkCore;");
-        Uncomment("if (!ModuleOpenApiExtensions.IsGeneratingDocuments)");
-        Uncomment("await app.UseModulusMessagingMigrationsAsync();");
+        ReplaceInFile(ProgramPath, "var builder = WebApplication.CreateBuilder(args);", """
+            using Modulus.Messaging.DependencyInjection;
+            using Microsoft.EntityFrameworkCore;
+            var builder = WebApplication.CreateBuilder(args);
+            """);
+        ReplaceInFile(ProgramPath, "var app = builder.Build();", """
+            var app = builder.Build();
+            if (!ModuleOpenApiExtensions.IsGeneratingDocuments)
+                await app.UseModulusMessagingMigrationsAsync();
+            """);
         ReplaceInFile(ProgramPath, "builder.Services.AddAllModules(builder.Configuration);", $$"""
             builder.Services.AddAllModules(builder.Configuration);
             builder.Services.AddModulusMessaging(options => options.Assemblies.Add(typeof(Program).Assembly));
             var sqlite = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = {{JsonSerializer.Serialize(database)}} };
-            builder.Services.AddModulusOutbox(o => o.UseSqlite(sqlite.ToString()));
+            builder.Services.AddModulusOutbox(o => o.UseSqlite(
+                sqlite.ToString(),
+                b => b.MigrationsAssembly(typeof(Program).Assembly.GetName().Name)));
             builder.Services.AddHostedService<MarkerService>();
             """);
         File.AppendAllText(ProgramPath, $$"""
@@ -147,6 +156,14 @@ public class ModuleOpenApiE2ETests : IDisposable
 
                 public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
             }
+
+            [Microsoft.EntityFrameworkCore.Infrastructure.DbContext(typeof(Modulus.Messaging.Outbox.OutboxDbContext))]
+            [Microsoft.EntityFrameworkCore.Migrations.Migration("20260101000000_CreateProbe")]
+            public sealed class CreateProbe : Microsoft.EntityFrameworkCore.Migrations.Migration
+            {
+                protected override void Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder migrationBuilder) =>
+                    migrationBuilder.Sql("CREATE TABLE Probe (Id INTEGER PRIMARY KEY)");
+            }
             """);
 
         await BuildAsync();
@@ -154,7 +171,12 @@ public class ModuleOpenApiE2ETests : IDisposable
         File.Exists(marker).ShouldBeFalse();
 
         await using var host = await WebApiProcess.StartAsync(Root, "Shop");
-        File.Exists(database).ShouldBeTrue(host.CapturedOutput);
+        await using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT count(*) FROM sqlite_master WHERE name = 'Probe'";
+        (await command.ExecuteScalarAsync()).ShouldBe(1L, host.CapturedOutput);
         File.Exists(marker).ShouldBeTrue(host.CapturedOutput);
     }
 

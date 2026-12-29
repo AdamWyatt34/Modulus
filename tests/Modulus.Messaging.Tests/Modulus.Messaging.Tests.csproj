@@ -19,6 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Modulus.Messaging.Tests.SecondModule/Modulus.Messaging.Tests.SecondModule.csproj" />
+    <ProjectReference Include="../../src/Modulus.Mediator/Modulus.Mediator.csproj" />
     <ProjectReference Include="..\..\src\Modulus.Messaging\Modulus.Messaging.csproj" />
     <ProjectReference Include="..\..\src\Modulus.Messaging.RabbitMq\Modulus.Messaging.RabbitMq.csproj" />
     <ProjectReference Include="..\..\src\Modulus.Messaging.AzureServiceBus\Modulus.Messaging.AzureServiceBus.csproj" />

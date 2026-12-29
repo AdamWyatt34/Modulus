@@ -4,6 +4,9 @@ Operates the **consumer inbox** database — the per-message, per-handler idempo
 
 ## Usage
 
+Run `modulus inbox purge --schema orders` to target `orders.InboxMessages` and `orders.InboxMessageConsumers`.
+Without `--schema`, the command uses the default tables. SQLite has no schemas and rejects this option.
+
 ```bash
 # Report how many inbox messages a 7-day retention purge would remove...
 modulus inbox purge --older-than-days 7
@@ -28,6 +31,7 @@ The inbox is the messaging layer's duplicate-delivery memory. If the broker rede
 |---|---|
 | `--connection-string <VALUE>` | Database connection string. Default: `ConnectionStrings:Default` from `--config`. |
 | `--config <PATH>` | Path to appsettings.json (default: `./appsettings.json` in the current directory). |
+| `--schema <name>` | SQL Server schema for both inbox tables. |
 | `--provider <SqlServer\|Sqlite>` | EF Core provider for the inbox database (default: SqlServer). |
 
 Connection resolution follows the same order as [`modulus outbox`](./outbox#common-options): explicit flag, then `ConnectionStrings:Default`, then the legacy `Messaging:ConnectionString` fallback with a warning.

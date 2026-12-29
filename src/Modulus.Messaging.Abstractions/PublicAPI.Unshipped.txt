@@ -1,1 +1,4 @@
 #nullable enable
+Modulus.Messaging.Abstractions.IModuleOutbox<TPublisher>
+Modulus.Messaging.Abstractions.IModuleOutbox<TPublisher>.Add(Modulus.Messaging.Abstractions.IIntegrationEvent! event) -> void
+Modulus.Messaging.Abstractions.IModuleOutbox<TPublisher>.Add(Modulus.Messaging.Abstractions.IIntegrationEvent! event, System.DateTimeOffset enqueueAtUtc) -> void
